@@ -7,13 +7,10 @@
         android:label="DarkUI Generated"
         android:theme="@style/Theme.DarkUIPack">
 
+        <!-- No LAUNCHER filter: the pack is only for Theme Park, not for the app list. -->
         <activity
             android:name=".PackActivity"
             android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
             <intent-filter>
                 <action android:name="com.novalauncher.THEME" />
                 <category android:name="android.intent.category.DEFAULT" />
