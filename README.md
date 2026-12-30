@@ -13,7 +13,7 @@ Based on the automatic dark icons of iOS 18 (`IosDarkRenderer`):
 |---|---|
 | Already dark (Netflix, Uber, X) | Not changed |
 | White or black symbol on a color | The symbol takes that color; colored accents stay |
-| Logo on white or light gray (Samsung Camera, Clock) | Keeps its colors; black turns white, and inner white turns dark as on iOS |
+| Logo on white or light gray (Samsung Camera, Clock) | Keeps its colors; black turns white, inner white turns dark; a white camera body or clock dial is toned down |
 | Figure in its own colors on a colored background (mascots, books) | Loses only the background |
 | Photos, game art and scenes without a separable background | Only dimmed |
 

@@ -183,6 +183,7 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
             for (i in 0 until n) if (distance(split.color[i], tone) < 26f) color[i] = readable(tone)
         }
         deepenHighlight(color, split.alpha, symbol)
+        if (!isNearWhite(mean(split.base.asList()))) toneDownBody(split, symbol, color)
         if (inner != null) for (i in 0 until n) if (inner.area[i]) {
             // Blend over the new logo color, so the soft edge has no halo.
             color[i] = mix(split.base[i], color[i], split.alpha[i])
@@ -238,11 +239,7 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         // Size of the piece of the logo each pixel belongs to; 0 when it is a
         // letter or an outline, whose holes are just background.
         val piece = IntArray(n)
-        val pieceId = IntArray(n) { -1 }
-        val pieces = components(solid)
-        val pieceTone = pieces.map { part -> mean(part.map { split.color[it] }) }
-        pieces.forEachIndexed { id, part ->
-            for (i in part) pieceId[i] = id
+        for (part in components(solid)) {
             val w = part.maxOf { it % size } - part.minOf { it % size } + 1
             val h = part.maxOf { it / size } - part.minOf { it / size } + 1
             if (part.size >= n * 0.05f && part.size >= w * h * 0.45f) for (i in part) piece[i] = part.size
@@ -263,15 +260,10 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
             if (!belongs) continue
             // iOS treats inner white as background, so it turns dark (the
             // YouTube triangle). Only on a dark logo it stays, to be readable.
-            // It also stays where it parts two colors, like the ring of Chrome,
-            // and where it is a face (the lion of Brave).
-            val tone = mean(around.map { split.color[it] })
-            val outer = pieceId[around.maxBy { piece[it] }]
-            val partsColors = opening == 0f && around.any {
-                pieces[pieceId[it]].size > part.size / 2 && isColorful(pieceTone[pieceId[it]]) &&
-                    distance(pieceTone[pieceId[it]], pieceTone[outer]) > 90f
-            }
-            if (contrast(tone, PLATE_BOTTOM) < 3f || partsColors || isFace && opening == 0f) part.forEach { drawing[it] = true }
+            // It also stays where it is a face (the lion of Brave).
+            val outer = around.maxOf { piece[it] }
+            val tone = mean(around.filter { piece[it] == outer }.map { split.color[it] })
+            if (contrast(tone, PLATE_BOTTOM) < 3f || isFace && opening == 0f) part.forEach { drawing[it] = true }
         }
         val grown = dilate(drawing, size / 64)
         val inside = erode(hull, 3)
@@ -362,10 +354,13 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
             val isMainShape = part.size > symbolArea * 0.35f
             if (plateEdges < edges * 0.25f && !isMainShape) continue
             if (symbolEdges > edges * 0.05f && isTile(part)) {
-                // A small dark button (Calculator) would melt into the plate.
+                // A small dark button (Calculator) would melt into the plate:
+                // iOS swaps its light and dark tones.
+                val shape0 = BooleanArray(n)
                 if (part.size < n * 0.2f && plateEdges > edges * 0.5f) for (i in part) {
-                    if (isDarkGray(out[i])) out[i] = mix(out[i], WHITE, 0.25f)
+                    shape0[i] = true
                 }
+                if (part.size < n * 0.2f && plateEdges > edges * 0.5f) invertTile(shape0, split, out)
                 continue
             }
             // Already readable: it lies on white (the hands of the Clock).
@@ -382,6 +377,48 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         val spans = rows.values.sumOf { row -> row.max() - row.min() + 1 }
         val width = part.maxOf { it % size } - part.minOf { it % size } + 1
         return spans > width * rows.size * 0.75f
+    }
+
+    private fun invertTile(tile: BooleanArray, split: Split, out: IntArray) {
+        val area = convexHull(tile) ?: tile
+        for (i in 0 until n) if (area[i] && !isColorful(out[i])) {
+            // Soft edges inside the button are a mix with its white symbol.
+            val seen = if (tile[i]) out[i] else mix(split.base[i], out[i], split.alpha[i])
+            val tone = (0.86f - (luma(seen) - 0.22f) * 0.9f).coerceIn(0.14f, 0.86f) * 255f
+            out[i] = rgb(tone, tone, tone)
+        }
+    }
+
+    /**
+     * The white body of a camera and the white dial of a clock are toned down
+     * on iOS; thin dark hands on them turn white.
+     */
+    private fun toneDownBody(split: Split, symbol: List<Int>, color: IntArray) {
+        val body = BooleanArray(n) {
+            split.alpha[it] > 0f && !isColorful(split.color[it]) && luma(split.color[it]) > 0.6f
+        }
+        if (body.count { it } < symbol.size * 0.35f) return
+        val dark = BooleanArray(n) { split.alpha[it] > 0.5f && isDarkGray(color[it]) }
+        val hasThickParts = erode(dark, size / 20).any { it }
+        val hasHands = !hasThickParts && dark.count { it } > symbol.size * 0.02f
+        val besideBody = dilate(body, size / 96)
+        for (i in 0 until n) if (split.alpha[i] > 0f) {
+            if (isColorful(color[i])) {
+                // The soft edge of a colored part still holds some white.
+                if (!besideBody[i]) continue
+                val c = color[i]
+                val white = min(red(c), min(green(c), blue(c))) * (if (hasHands) 0.73f else 0.45f)
+                color[i] = rgb(red(c) - white, green(c) - white, blue(c) - white)
+                continue
+            }
+            val l = luma(color[i])
+            val tone = when {
+                hasHands -> 0.27f + (1f - l) * 0.72f
+                l > 0.45f -> 0.45f + (l - 1f) * 0.5f + 0.12f * (1f - (i / size) / size.toFloat())
+                else -> l * 0.6f
+            }.coerceIn(0f, 1f) * 255f
+            color[i] = rgb(tone, tone, tone)
+        }
     }
 
     /** Raises brightness, then lowers saturation, until the color reads on the plate. */

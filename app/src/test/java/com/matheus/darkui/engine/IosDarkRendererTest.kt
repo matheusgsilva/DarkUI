@@ -171,7 +171,7 @@ class IosDarkRendererTest {
     private val gray = 0xFFBEC0C6.toInt()
 
     @Test
-    fun samsungCameraKeepsWhiteBodyBlackLensAndRedDot() {
+    fun samsungCameraGetsAGrayBody() {
         val out = render { x, y ->
             when {
                 disc(x, y, 34) -> black
@@ -182,19 +182,19 @@ class IosDarkRendererTest {
         }
         assertEquals(Kind.LOGO_ON_DARK, out.kind)
         assertPlate(out.at(128, 20))
-        assertEquals(black, out.at(128, 128))
-        assertEquals(white, out.at(180, 170))
+        assertTrue(r(out.at(128, 128)) < 25)
+        assertTrue(Integer.toHexString(out.at(180, 170)), r(out.at(180, 170)) in 95..160)
         assertTrue(out.pixels.any { it == red })
     }
 
     @Test
-    fun samsungClockKeepsBlackHandOnWhiteFace() {
+    fun samsungClockGetsADarkFaceWithWhiteHands() {
         val out = render { x, y ->
             if (x in 128..218 && y in 124..132) black else if (disc(x, y, 76)) white else gray
         }
         assertPlate(out.at(128, 14))
-        assertEquals(white, out.at(128, 80))
-        assertEquals(black, out.at(170, 128))
+        assertTrue(r(out.at(128, 80)) in 55..90)
+        assertTrue(r(out.at(170, 128)) > 220)
     }
 
     @Test
@@ -248,7 +248,8 @@ class IosDarkRendererTest {
             else if ((x - 80) * (x - 80) + (y - 128) * (y - 128) < 1600) button
             else if (x in 150..210 && y in 60..196) green else gray
         }
-        assertTrue(r(out.at(60, 110)) > 90)
+        assertTrue(r(out.at(60, 110)) > 170)
+        assertTrue(r(out.at(80, 128)) < 80)
     }
 
     @Test
@@ -288,11 +289,11 @@ class IosDarkRendererTest {
     }
 
     @Test
-    fun whiteRingBetweenTwoColorsStaysWhite() {
-        // Chrome: the ring stays; a ring inside a single color does not.
+    fun whiteRingInsideALogoTurnsDark() {
+        // Chrome and YouTube Music.
         val blue = 0xFF1A73E8.toInt()
         val chrome = render { x, y -> if (disc(x, y, 34)) blue else if (disc(x, y, 44)) white else if (disc(x, y, 85)) red else white }
-        assertEquals(white, chrome.at(128, 128 - 40))
+        assertPlate(chrome.at(128, 128 - 40))
         val single = render { x, y -> if (disc(x, y, 34)) red else if (disc(x, y, 44)) white else if (disc(x, y, 85)) red else white }
         assertPlate(single.at(128, 128 - 40))
     }
