@@ -6,11 +6,8 @@ import com.android.apksig.ApkVerifier
 import com.matheus.darkui.model.AppIconItem
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FilterOutputStream
-import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
 
 class GeneratedPackBuilder(
     private val context: Context,
@@ -18,6 +15,7 @@ class GeneratedPackBuilder(
 ) {
     companion object {
         const val MAX_ICONS = 1024
+        private const val RESOURCE_TABLE = "resources.arsc"
 
         private val SLOT_REGEX = Regex("^res/.*/icon_(\\d{4})\\.png$")
         private val REPLACED_ASSETS = setOf(
@@ -53,53 +51,26 @@ class GeneratedPackBuilder(
 
         context.assets.open("darkui-template.apk").use { templateStream ->
             ZipInputStream(templateStream.buffered()).use { zin ->
-                val counting = CountingOutputStream(unsigned.outputStream().buffered())
-
-                ZipOutputStream(counting).use { zout ->
+                AlignedZipWriter(unsigned.outputStream().buffered()).use { zip ->
                     var replacedSlots = 0
                     var entry = zin.nextEntry
 
                     while (entry != null) {
                         val name = entry.name
                         val bytes = zin.readBytes()
+                        val index = SLOT_REGEX.matchEntire(name)?.groupValues?.get(1)?.toInt()
 
                         when {
-                            name.startsWith("META-INF/") -> Unit
-                            name in REPLACED_ASSETS -> Unit
-                            else -> {
-                                val match = SLOT_REGEX.matchEntire(name)
-
-                                if (match != null) {
-                                    val index = match.groupValues[1].toInt()
-
-                                    if (index < generatedPngs.size) {
-                                        writeEntry(
-                                            zout = zout,
-                                            counter = counting,
-                                            name = name,
-                                            bytes = generatedPngs[index],
-                                            originalMethod = ZipEntry.DEFLATED
-                                        )
-                                        replacedSlots++
-                                    } else {
-                                        writeEntry(
-                                            zout,
-                                            counting,
-                                            name,
-                                            bytes,
-                                            entry.method
-                                        )
-                                    }
-                                } else {
-                                    writeEntry(
-                                        zout,
-                                        counting,
-                                        name,
-                                        bytes,
-                                        entry.method
-                                    )
-                                }
+                            name.startsWith("META-INF/") || name in REPLACED_ASSETS -> Unit
+                            index != null && index < generatedPngs.size -> {
+                                zip.write(name, generatedPngs[index], stored = false)
+                                replacedSlots++
                             }
+                            else -> zip.write(
+                                name,
+                                bytes,
+                                stored = entry.method == ZipEntry.STORED || name == RESOURCE_TABLE
+                            )
                         }
 
                         zin.closeEntry()
@@ -110,27 +81,14 @@ class GeneratedPackBuilder(
                         "Template has $replacedSlots usable slots for ${generatedPngs.size} icons"
                     }
 
-                    writeEntry(
-                        zout,
-                        counting,
+                    val drawables = PackMetadata.buildDrawableList(generated.size).toByteArray()
+                    zip.write(
                         "assets/appfilter.xml",
                         PackMetadata.buildAppFilter(generated).toByteArray(),
-                        ZipEntry.DEFLATED
+                        stored = false
                     )
-                    writeEntry(
-                        zout,
-                        counting,
-                        "assets/drawable.xml",
-                        PackMetadata.buildDrawableList(generated.size).toByteArray(),
-                        ZipEntry.DEFLATED
-                    )
-                    writeEntry(
-                        zout,
-                        counting,
-                        "assets/icon_pack.xml",
-                        PackMetadata.buildDrawableList(generated.size).toByteArray(),
-                        ZipEntry.DEFLATED
-                    )
+                    zip.write("assets/drawable.xml", drawables, stored = false)
+                    zip.write("assets/icon_pack.xml", drawables, stored = false)
                 }
             }
         }
@@ -152,6 +110,10 @@ class GeneratedPackBuilder(
                 verification.errors.joinToString()
         }
 
+        check(AlignedZipWriter.isMappable(signed, RESOURCE_TABLE)) {
+            "Android would refuse this pack: $RESOURCE_TABLE is not aligned"
+        }
+
         val components = generated.sumOf { it.app.components.size }
 
         return BuildResult(
@@ -168,84 +130,4 @@ class GeneratedPackBuilder(
             }
             out.toByteArray()
         }
-
-    private fun writeEntry(
-        zout: ZipOutputStream,
-        counter: CountingOutputStream,
-        name: String,
-        bytes: ByteArray,
-        originalMethod: Int
-    ) {
-        val method =
-            if (originalMethod == ZipEntry.STORED) ZipEntry.STORED
-            else ZipEntry.DEFLATED
-
-        val entry = ZipEntry(name).apply {
-            time = 0L
-            this.method = method
-
-            if (method == ZipEntry.STORED) {
-                size = bytes.size.toLong()
-                compressedSize = bytes.size.toLong()
-                crc = java.util.zip.CRC32().apply { update(bytes) }.value
-                extra = alignmentExtra(
-                    currentOffset = counter.count,
-                    name = name,
-                    alignment = 4
-                )
-            }
-        }
-
-        zout.putNextEntry(entry)
-        zout.write(bytes)
-        zout.closeEntry()
-    }
-
-    /**
-     * Android expects uncompressed APK entries such as resources.arsc to start on
-     * a 4-byte boundary. ZipOutputStream doesn't do this automatically, so add a
-     * valid ZIP extra field that provides the necessary padding before signing.
-     */
-    private fun alignmentExtra(
-        currentOffset: Long,
-        name: String,
-        alignment: Int
-    ): ByteArray {
-        val localHeaderSize = 30L
-        val nameSize = name.toByteArray(Charsets.UTF_8).size.toLong()
-        val base = currentOffset + localHeaderSize + nameSize
-
-        var payloadSize = 0
-        while ((base + 4L + payloadSize) % alignment != 0L) {
-            payloadSize++
-        }
-
-        return ByteArray(4 + payloadSize).apply {
-            this[0] = 0xFE.toByte()
-            this[1] = 0xCA.toByte()
-            this[2] = (payloadSize and 0xFF).toByte()
-            this[3] = ((payloadSize ushr 8) and 0xFF).toByte()
-        }
-    }
-
-    private class CountingOutputStream(
-        output: OutputStream
-    ) : FilterOutputStream(output) {
-        var count: Long = 0L
-            private set
-
-        override fun write(b: Int) {
-            out.write(b)
-            count++
-        }
-
-        override fun write(
-            b: ByteArray,
-            off: Int,
-            len: Int
-        ) {
-            out.write(b, off, len)
-            count += len
-        }
-    }
 }
