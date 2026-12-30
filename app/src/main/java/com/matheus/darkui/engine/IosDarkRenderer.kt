@@ -236,7 +236,9 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         }
 
         val drawing = BooleanArray(n)
-        for (part in components(BooleanArray(n) { hull[it] && !solid[it] })) {
+        val holes = components(BooleanArray(n) { hull[it] && !solid[it] })
+        val isFace = isFace(holes.filter { part -> part.size >= size / 8 && part.none { rim[it] } }, hull, area)
+        for (part in holes) {
             if (part.size < size / 8) continue
             val around = ArrayList<Int>()
             for (i in part) eachNeighbor(i) { j -> if (solid[j]) around += j }
@@ -248,14 +250,15 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
             if (!belongs) continue
             // iOS treats inner white as background, so it turns dark (the
             // YouTube triangle). Only on a dark logo it stays, to be readable.
-            // It also stays where it parts two colors, like the ring of Chrome.
+            // It also stays where it parts two colors, like the ring of Chrome,
+            // and where it is a face (the lion of Brave).
             val tone = mean(around.map { split.color[it] })
             val outer = pieceId[around.maxBy { piece[it] }]
             val partsColors = opening == 0f && around.any {
                 pieces[pieceId[it]].size > part.size / 2 && isColorful(pieceTone[pieceId[it]]) &&
                     distance(pieceTone[pieceId[it]], pieceTone[outer]) > 90f
             }
-            if (contrast(tone, PLATE_BOTTOM) < 3f || partsColors) part.forEach { drawing[it] = true }
+            if (contrast(tone, PLATE_BOTTOM) < 3f || partsColors || isFace && opening == 0f) part.forEach { drawing[it] = true }
         }
         val grown = dilate(drawing, size / 64)
         val inside = erode(hull, 3)
@@ -263,6 +266,23 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
             BooleanArray(n) { grown[it] && inside[it] && split.alpha[it] < 1f },
             isBadge && drawing.any { it }
         )
+    }
+
+    /**
+     * A drawing in white made of several large pieces, the same on the left and
+     * on the right. In the background color it would look like a negative.
+     */
+    private fun isFace(holes: List<IntArray>, hull: BooleanArray, area: Int): Boolean {
+        val total = holes.sumOf { it.size }
+        if (holes.size < 2 || total < area * 0.15f) return false
+        val columns = (0 until n).filter { hull[it] }.map { it % size }
+        val mirror = columns.min() + columns.max()
+        val white = BooleanArray(n).also { m -> holes.forEach { part -> part.forEach { m[it] = true } } }
+        val near = dilate(white, size / 96)
+        val matching = holes.sumOf { part ->
+            part.count { i -> (mirror - i % size).let { x -> x in 0 until size && near[i / size * size + x] } }
+        }
+        return matching > total * 0.93f
     }
 
     private fun convexHull(m: BooleanArray): BooleanArray? {

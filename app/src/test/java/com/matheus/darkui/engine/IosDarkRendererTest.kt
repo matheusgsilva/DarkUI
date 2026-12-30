@@ -283,6 +283,20 @@ class IosDarkRendererTest {
     }
 
     @Test
+    fun whiteFaceInsideALogoStaysWhite() {
+        // Like the lion of Brave: eyes and chin in white on an orange head.
+        val out = render { x, y ->
+            val eye = y in 85..135 && (x in 70..115 || x in 141..186)
+            val chin = y in 150..175 && x in 105..151
+            if (!disc(x, y, 95) || eye || chin) white else 0xFFFB542B.toInt()
+        }
+        assertEquals(Kind.LOGO_ON_DARK, out.kind)
+        assertEquals(white, out.at(92, 110))
+        assertEquals(white, out.at(128, 162))
+        assertPlate(out.at(128, 10))
+    }
+
+    @Test
     fun outlinedSymbolOnAColorIsOnlyDimmed() {
         val out = render { x, y -> if (disc(x, y, 60)) white else if (disc(x, y, 72)) black else green }
         assertEquals(Kind.DIMMED, out.kind)
