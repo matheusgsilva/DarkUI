@@ -183,8 +183,9 @@ class IosDarkRendererTest {
         }
         assertEquals(Kind.LOGO_ON_DARK, out.kind)
         assertPlate(out.at(128, 18))
-        assertTrue(r(out.at(128, 45)) > 230 && g(out.at(128, 45)) in 40..90)
-        assertEquals(white, out.at(128, 128))
+        // Two tones of the same color.
+        assertEquals(0xFFD42222.toInt(), out.at(128, 45))
+        assertTrue(r(out.at(128, 128)) > 240 && g(out.at(128, 128)) in 100..150)
     }
 
     // Found on a real Galaxy.

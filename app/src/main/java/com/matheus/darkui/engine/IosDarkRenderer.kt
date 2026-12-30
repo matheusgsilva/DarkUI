@@ -483,7 +483,7 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         return rgb(encode(LINEAR[red(c)] * gain), encode(LINEAR[green(c)] * gain), encode(LINEAR[blue(c)] * gain))
     }
 
-    /** A disc that holds the white symbol (Contacts) stays, in the background color. */
+    /** A disc that holds the white symbol (Contacts) stays: the disc keeps its deep tone, the symbol takes a light one. */
     private fun discBehind(split: Split, background: IntArray): Output? {
         val darker = BooleanArray(n) {
             val c = split.color[it]
@@ -508,13 +508,14 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         val isFull = inside.count { split.alpha[it] > 0.5f } > inside.size * 0.97f
         if (!isHeld || !isFull || ring.count { away[it] > size / 96f } > ring.size * 0.02f) return null
 
-        val tone = luma(mean(ring.filter { away[it] < -size / 48f }.map { split.color[it] }))
+        val disc = mean(ring.filter { away[it] < -size / 48f }.map { split.color[it] })
+        val tone = luma(disc)
         val alpha = FloatArray(n) { (0.5f - away[it]).coerceIn(0f, 1f) }
         val color = IntArray(n) {
             val c = mix(split.base[it], split.color[it], split.alpha[it])
             // Near the edge the old background would shine through.
             val whiteness = if (away[it] > -size / 48f) 0f else ((luma(c) - tone) / (1f - tone)).coerceIn(0f, 1f)
-            mix(background[it], WHITE, whiteness)
+            mix(disc, mix(background[it], WHITE, 0.35f), whiteness)
         }
         return compose(color, alpha, Kind.LOGO_ON_DARK)
     }
