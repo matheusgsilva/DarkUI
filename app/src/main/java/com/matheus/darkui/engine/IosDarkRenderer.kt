@@ -51,6 +51,8 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         if (symbol.isEmpty()) return null
         // Something that fills a corner is part of a scene (a book, a photo).
         if (!isNearWhite(base) && fillsCorner(symbol)) return null
+        // So is a dark drawing that runs out of the icon (the board of True Skate).
+        if (isLightNeutral(base) && leavesTheIcon(symbol, split.color)) return null
         return if (isLightNeutral(base)) logoOnDark(split, symbol) else takeBackground(split, symbol)
     }
 
@@ -397,7 +399,61 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
      * Highlights come down to 0.925 and the average brightness towards 0.45, by
      * at most 35%. Midtones take most of it; white and black barely move.
      */
-    private fun dim(px: IntArray): Output {
+    private fun leavesTheIcon(symbol: List<Int>, color: IntArray): Boolean {
+        val margin = size / 64
+        val onRim = symbol.count { i ->
+            min(min(i % size, size - 1 - i % size), min(i / size, size - 1 - i / size)) == margin &&
+                luma(color[i]) < 0.45f && saturation(color[i]) < 0.35f
+        }
+        return onRim > 4 * size * 0.1f
+    }
+
+    /** The light, colorless background of a photo goes dark; what is in front of it stays. */
+    private fun darkenScenery(px: IntArray): IntArray {
+        val light = FloatArray(n) { luma(px[it]) }
+        val pale = BooleanArray(n) { light[it] > 0.45f && saturation(px[it]) < 0.35f }
+        // The background fills long stretches of the rim. Thin links to what is
+        // in front of it (letters, wheels) are cut by the erosion.
+        val wide = erode(pale, size / 48, edgeIsOutside = false)
+        val scenery = BooleanArray(n)
+        for (part in components(wide)) {
+            val onRim = part.count { it % size == 0 || it % size == size - 1 || it < size || it >= n - size }
+            if (onRim >= size * 0.2f) for (i in part) scenery[i] = true
+        }
+        val core = dilate(scenery, size / 48)
+        for (i in 0 until n) scenery[i] = core[i] && pale[i]
+        // Too little to matter, or everything: then nothing stands in front.
+        if (scenery.count { it } / n.toFloat() !in 0.12f..0.85f) return px
+
+        // Its darker shades follow, through smooth steps only: a sharp edge is
+        // the outline of something in front.
+        val queue = IntArray(n)
+        var tail = 0
+        for (i in 0 until n) if (scenery[i]) queue[tail++] = i
+        var head = 0
+        while (head < tail) {
+            val i = queue[head++]
+            eachNeighbor(i) { j ->
+                if (!scenery[j] && !pale[j] && light[j] > SCENERY_TONE && saturation(px[j]) < 0.45f &&
+                    abs(light[i] - light[j]) < 0.05f
+                ) {
+                    scenery[j] = true
+                    queue[tail++] = j
+                }
+            }
+        }
+        // Specks of texture inside it, and its soft edges.
+        for (part in components(BooleanArray(n) { !scenery[it] })) if (part.size < n * 0.004f) for (i in part) scenery[i] = true
+        val edge = dilate(scenery, size / 128)
+        for (i in 0 until n) if (edge[i]) scenery[i] = true
+        return IntArray(n) {
+            if (!scenery[it] || light[it] <= SCENERY_TONE) px[it]
+            else mix(BLACK, px[it], (SCENERY_TONE + (light[it] - SCENERY_TONE) * 0.06f) / light[it])
+        }
+    }
+
+    private fun dim(picture: IntArray): Output {
+        val px = darkenScenery(picture)
         val light = FloatArray(n) { luma(px[it]) }
         val highlight = light.copyOf().also { it.sort() }[(n * 0.85f).toInt()]
         val peak = min(1f, 0.925f / max(highlight, 0.01f))
@@ -431,7 +487,7 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
             ((alpha[it] * 255f).roundToInt() shl 24) or (color[it] and 0xFFFFFF)
         })
         return finish(IntArray(n) {
-            over(symbol[it], mix(PLATE_TOP, PLATE_BOTTOM, (it / size) / (size - 1f)))
+            over(symbol[it], mix(PLATE_TOP, PLATE_END, (it / size) / (size - 1f)))
         }, kind)
     }
 
@@ -699,8 +755,25 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
 
     // ------------------------------------------------------------------ pixels
 
-    private fun finish(px: IntArray, kind: Kind) =
-        Output(IntArray(n) { (shape[it] shl 24) or (px[it] and 0xFFFFFF) }, kind)
+    private fun finish(picture: IntArray, kind: Kind): Output {
+        val px = outlineBlack(picture)
+        return Output(IntArray(n) { (shape[it] shl 24) or (px[it] and 0xFFFFFF) }, kind)
+    }
+
+    /**
+     * A black icon has no visible shape on a black wallpaper: a faint line
+     * along its edge shows where it ends. The picture itself does not change.
+     */
+    private fun outlineBlack(px: IntArray): IntArray {
+        val inside = BooleanArray(n) { shape[it] > 127 }
+        val width = max(2, size / 110)
+        val core = erode(inside, width)
+        val rim = (0 until n).filter { inside[it] && !core[it] }
+        if (rim.isEmpty() || rim.sumOf { luma(px[it]).toDouble() } / rim.size > 0.1) return px
+        val out = px.copyOf()
+        for (i in rim) if (luma(px[i]) < 0.17f) out[i] = mix(px[i], WHITE, 0.17f - luma(px[i]))
+        return out
+    }
 
     private class Box(val x0: Int, val y0: Int, val x1: Int, val y1: Int) {
         val w get() = x1 - x0 + 1
@@ -861,9 +934,13 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
     }
 
     private companion object {
-        const val PLATE_TOP = 0xFF313131.toInt()
+        const val PLATE_TOP = 0xFF343434.toInt()
+        /** iOS ends at #141414, which melts into a black wallpaper at the bottom. */
+        const val PLATE_END = 0xFF282828.toInt()
+        /** Colors are checked against the iOS plate, so they match it. */
         const val PLATE_BOTTOM = 0xFF141414.toInt()
         const val WHITE = -1
+        const val SCENERY_TONE = 0.2f
         const val BLACK = 0xFF000000.toInt()
         const val SMOOTH_STEP = 9f
 

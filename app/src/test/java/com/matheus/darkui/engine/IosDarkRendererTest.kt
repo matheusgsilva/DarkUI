@@ -27,7 +27,7 @@ class IosDarkRendererTest {
     private fun b(c: Int) = c and 255
 
     private fun assertPlate(c: Int) =
-        assertTrue(Integer.toHexString(c), r(c) in 18..50 && r(c) == g(c) && g(c) == b(c))
+        assertTrue(Integer.toHexString(c), r(c) in 36..55 && r(c) == g(c) && g(c) == b(c))
 
     /** The background color, a little stronger to stand out on the dark plate. */
     private fun assertVividGreen(c: Int) =
@@ -73,6 +73,29 @@ class IosDarkRendererTest {
         for (out in icons) for (i in out.pixels.indices) {
             assertEquals(if (outside(i % s, i / s)) 0 else 255, out.pixels[i] ushr 24)
         }
+    }
+
+    @Test
+    fun blackIconOnlyGetsAFaintEdge() {
+        val out = render { x, y -> if (disc(x, y, 50)) white else black }
+        assertEquals(Kind.UNCHANGED, out.kind)
+        assertEquals(black, out.at(128, 30))
+        val row = (0 until 128).map { out.at(it, 128) }.first { it ushr 24 == 255 }
+        assertTrue(Integer.toHexString(row), r(row) in 30..60)
+    }
+
+    @Test
+    fun photoBackgroundGoesDarkAndTheObjectStays() {
+        // True Skate: a dark board that leaves the icon, on a pale floor.
+        val out = render { x, y ->
+            if (disc(x, y, 25)) white
+            else if (y in 70..185 && x > 40) 0xFF2A2A2A.toInt()
+            else 0xFFF2F4F0.toInt()
+        }
+        assertEquals(Kind.DIMMED, out.kind)
+        assertTrue(r(out.at(128, 25)) < 90)
+        assertTrue(r(out.at(128, 128)) > 220)
+        assertTrue(r(out.at(200, 100)) in 25..60)
     }
 
     @Test
