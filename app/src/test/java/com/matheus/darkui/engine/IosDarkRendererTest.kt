@@ -150,6 +150,16 @@ class IosDarkRendererTest {
     }
 
     @Test
+    fun samsungContactsDropsTheDarkerDiscBehindThePerson() {
+        val out = render { x, y ->
+            if (disc(x, y, 45)) white else if (disc(x, y, 98)) 0xFFD42222.toInt() else 0xFFFF4848.toInt()
+        }
+        assertEquals(Kind.SYMBOL_TAKES_BACKGROUND, out.kind)
+        assertPlate(out.at(128, 40))
+        assertTrue(r(out.at(128, 128)) > 200 && g(out.at(128, 128)) < 120)
+    }
+
+    @Test
     fun outlinedSymbolOnAColorIsOnlyDimmed() {
         val out = render { x, y -> if (disc(x, y, 60)) white else if (disc(x, y, 72)) black else green }
         assertEquals(Kind.DIMMED, out.kind)

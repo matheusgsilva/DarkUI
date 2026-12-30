@@ -57,7 +57,7 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
      */
     private fun takeBackground(split: Split, area: List<Int>): Output? {
         val symbol = area.filter { !isShadow(split.color[it], split.base[it]) }
-        if (symbol.size < area.size * 0.3f) return null
+        if (symbol.size < area.size * 0.1f) return null
         val white = symbol.count { isWhitish(split, it) }
         val dark = symbol.count { isDarkGray(split.color[it]) }
         val plain = white >= symbol.size * 0.93f
