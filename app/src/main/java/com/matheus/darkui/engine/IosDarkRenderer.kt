@@ -90,11 +90,12 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         val alpha = split.alpha.copyOf()
         val accent = BooleanArray(n) {
             !plain && alpha[it] > 0.5f && isColorful(split.color[it]) &&
-                towardsWhite(split.color[it], split.base[it]) < 0f &&
+                symbolWhiteness(split.color[it], split.base[it]) < 0f &&
                 !isShadow(split.color[it], split.base[it])
         }
         // Real accents have a body; a thin line is just a blurred edge.
         val body = dilate(erode(accent, size / 64), size / 64)
+        val fullDepth = localMax(FloatArray(n) { if (accent[it]) depth(split.color[it]) else 0f }, size / 24)
         // A darker shape smaller than the symbol belongs to the drawing (the
         // beam of AlfredCamera); a disc or long shadow behind it does not.
         val shade = BooleanArray(n) { alpha[it] > 0.5f && isShadow(split.color[it], split.base[it]) }
@@ -109,9 +110,21 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         }
         if (fromWhite) for (i in 0 until n) {
             if (alpha[i] <= 0f) continue
-            val whiteness = towardsWhite(mix(split.base[i], split.color[i], alpha[i]), split.base[i])
+            val whiteness = symbolWhiteness(mix(split.base[i], split.color[i], alpha[i]), split.base[i])
             when {
-                accent[i] && body[i] || detail[i] -> color[i] = split.color[i]
+                detail[i] -> color[i] = split.color[i]
+                accent[i] && body[i] -> {
+                    // Around an accent the drawing fades to white; now that the
+                    // white has the new color, it has to fade to that color.
+                    val white = 1f - min(1f, depth(split.color[i]) / max(1f, fullDepth[i]))
+                    val c = split.color[i]
+                    val new = color[i]
+                    color[i] = rgb(
+                        red(c) + (red(new) - 255) * white,
+                        green(c) + (green(new) - 255) * white,
+                        blue(c) + (blue(new) - 255) * white
+                    )
+                }
                 // Translucent white would turn muddy on a dark plate: the square
                 // root keeps it softer than solid white, but still a clear color.
                 whiteness >= 0f -> alpha[i] = min(1f, alpha[i] * sqrt(whiteness / alpha[i]))
@@ -121,6 +134,20 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
             }
         }
         return compose(color, alpha, Kind.SYMBOL_TAKES_BACKGROUND)
+    }
+
+    /** How far a color is from white. */
+    private fun depth(c: Int) = 255f - min(red(c), min(green(c), blue(c)))
+
+    private fun localMax(v: FloatArray, radius: Int): FloatArray {
+        fun pass(src: FloatArray, horizontal: Boolean) = FloatArray(n) { i ->
+            val p = if (horizontal) i % size else i / size
+            val step = if (horizontal) 1 else size
+            var best = 0f
+            for (d in max(-radius, -p)..min(radius, size - 1 - p)) best = max(best, src[i + d * step])
+            best
+        }
+        return pass(pass(v, true), false)
     }
 
     private fun isWhitish(split: Split, i: Int) =
@@ -149,9 +176,8 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
     private class InnerWhite(val area: BooleanArray, val isBadge: Boolean)
 
     /**
-     * White that belongs to the logo rather than to the background: what a
-     * filled logo encloses (the YouTube triangle) and, on a disc or tile, also
-     * a drawing with a narrow way out (Steam, Pinterest).
+     * White enclosed by a filled logo, or on a disc or tile also a drawing with
+     * a narrow way out, that has to stay white because the logo is dark.
      */
     private fun innerWhite(split: Split): InnerWhite? {
         val solid = BooleanArray(n) { split.alpha[it] > 0.5f }
@@ -181,7 +207,11 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
             val opening = part.count { rim[it] } / 2f
             val belongs = if (opening == 0f) isBadge || part.size < 0.45f * around.maxOf { piece[it] }
             else isBadge && opening < 0.6f * sqrt(part.size.toFloat())
-            if (belongs) part.forEach { drawing[it] = true }
+            if (!belongs) continue
+            // iOS treats inner white as background, so it turns dark (the
+            // YouTube triangle). Only on a dark logo it stays, to be readable.
+            val tone = mean(around.map { split.color[it] })
+            if (contrast(tone, PLATE_BOTTOM) < 3f) part.forEach { drawing[it] = true }
         }
         val grown = dilate(drawing, size / 64)
         val inside = erode(hull, 3)
@@ -439,7 +469,11 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
             dist = FloatArray(n) { distance(px[it], base[it]) }
         }
 
-        val isBase = BooleanArray(n) { surface[it] || dist[it] < 16f }
+        // On an off-white background, pure white is the same white.
+        val whiteBase = isNearWhite(mean(base.asList()))
+        val isBase = BooleanArray(n) {
+            surface[it] || dist[it] < 16f || whiteBase && distance(px[it], WHITE) < 24f
+        }
         absorbSoftShadow(px, base, dist, isBase)
         val color = px.copyOf()
         val alpha = FloatArray(n)
@@ -593,10 +627,16 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         return if (x1 < 0) null else Box(x0, y0, x1, y1)
     }
 
+    /**
+     * The same for a symbol already told apart from its background: shading and
+     * translucent white drift further from the straight line.
+     */
+    private fun symbolWhiteness(c: Int, base: Int) = project(c, base, WHITE, tolerance = 52f, below = -0.35f)
+
     /** 0 at [base], 1 at white, -1 when [c] is not between them. */
     private fun towardsWhite(c: Int, base: Int) = project(c, base, WHITE)
 
-    private fun project(c: Int, from: Int, to: Int): Float {
+    private fun project(c: Int, from: Int, to: Int, tolerance: Float = 34f, below: Float = -0.08f): Float {
         val dr = (red(to) - red(from)).toFloat()
         val dg = (green(to) - green(from)).toFloat()
         val db = (blue(to) - blue(from)).toFloat()
@@ -607,7 +647,7 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         val cb = (blue(c) - blue(from)).toFloat()
         val t = (cr * dr + cg * dg + cb * db) / len
         val r = sq(cr - t * dr) + sq(cg - t * dg) + sq(cb - t * db)
-        if (t < -0.08f || r > 34f * 34f) return -1f
+        if (t < below || r > tolerance * tolerance) return -1f
         return t.coerceIn(0f, 1f)
     }
 

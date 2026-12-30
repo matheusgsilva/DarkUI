@@ -83,18 +83,18 @@ class IosDarkRendererTest {
     }
 
     @Test
-    fun coloredLogoOnWhiteKeepsItsColorAndInnerWhite() {
+    fun innerWhiteOfAColoredLogoTurnsDark() {
         val out = render { x, y -> if (disc(x, y, 25)) white else if (disc(x, y, 80)) red else white }
         assertEquals(Kind.LOGO_ON_DARK, out.kind)
-        assertEquals(white, out.at(128, 128))
+        assertPlate(out.at(128, 128))
         assertEquals(red, out.at(128, 180))
         assertPlate(out.at(128, 20))
     }
 
     @Test
-    fun whiteDrawingThatReachesTheEdgeOfADiscStaysWhite() {
+    fun whiteDrawingThatReachesTheEdgeOfADiscStaysWhiteOnADarkLogo() {
         val out = render { x, y ->
-            if (disc(x, y, 30) || (x < 128 && y in 122..134)) white else if (disc(x, y, 88)) red else white
+            if (disc(x, y, 30) || (x < 128 && y in 122..134)) white else if (disc(x, y, 88)) 0xFF12305E.toInt() else white
         }
         assertEquals(white, out.at(80, 128))
         assertPlate(out.at(20, 128))
@@ -211,6 +211,19 @@ class IosDarkRendererTest {
         }
         assertEquals(Kind.SYMBOL_TAKES_BACKGROUND, out.kind)
         assertEquals(tan, out.at(135, 178))
+    }
+
+    @Test
+    fun noPaleRingAroundAColoredAccent() {
+        // Soft edge between the orange center and the white petals.
+        val out = render { x, y ->
+            val d = Math.sqrt(((x - 128) * (x - 128) + (y - 128) * (y - 128)).toDouble())
+            val t = ((d - 18) / 8).coerceIn(0.0, 1.0)
+            if (d > 75) 0xFFE01060.toInt()
+            else (255 shl 24) or (255 shl 16) or ((122 + 133 * t).toInt() shl 8) or (16 + 239 * t).toInt()
+        }
+        assertEquals(Kind.SYMBOL_TAKES_BACKGROUND, out.kind)
+        for (x in 60..196) assertTrue("x=$x", minOf(r(out.at(x, 128)), g(out.at(x, 128)), b(out.at(x, 128))) < 90)
     }
 
     @Test
