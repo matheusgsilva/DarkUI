@@ -29,11 +29,15 @@ class IosDarkRendererTest {
     private fun assertPlate(c: Int) =
         assertTrue(Integer.toHexString(c), r(c) in 18..50 && r(c) == g(c) && g(c) == b(c))
 
+    /** The background color, a little stronger to stand out on the dark plate. */
+    private fun assertVividGreen(c: Int) =
+        assertTrue(Integer.toHexString(c), g(c) > 211 && r(c) <= 37 && b(c) in 90..125)
+
     @Test
     fun whiteSymbolTakesTheBackgroundColor() {
         val out = icon(white, green)
         assertEquals(Kind.SYMBOL_TAKES_BACKGROUND, out.kind)
-        assertEquals(green, out.at(128, 128))
+        assertVividGreen(out.at(128, 128))
         assertPlate(out.at(128, 20))
     }
 
@@ -41,7 +45,7 @@ class IosDarkRendererTest {
     fun blackSymbolTakesTheBackgroundColor() {
         val out = icon(black, green)
         assertEquals(Kind.SYMBOL_TAKES_BACKGROUND, out.kind)
-        assertEquals(green, out.at(128, 128))
+        assertVividGreen(out.at(128, 128))
     }
 
     @Test
@@ -251,6 +255,34 @@ class IosDarkRendererTest {
     }
 
     @Test
+    fun redBookmarkOnARedBookIsKept() {
+        val dark = 0xFF9A2E2E.toInt()
+        val mark = 0xFFFF3C4C.toInt()
+        val out = render { x, y ->
+            if (x in 65..85 && y in 165..190) mark
+            else if (x in 45..210 && y in 160..200 || x in 60..195 && y in 60..90) white
+            else dark
+        }
+        assertEquals(Kind.DIMMED, out.kind)
+        assertTrue(r(out.at(75, 178)) - g(out.at(75, 178)) > 100)
+        assertTrue(g(out.at(150, 180)) > 200)
+    }
+
+    @Test
+    fun paleGlowOfAOneColorLogoGetsStronger() {
+        // Google Messages: lilac on top, blue below.
+        val out = render { x, y ->
+            if (!disc(x, y, 80)) white
+            else {
+                val t = ((y - 48) / 55f).coerceIn(0f, 1f)
+                (255 shl 24) or ((172 - 124 * t).toInt() shl 16) or ((166 - 34 * t).toInt() shl 8) or 255
+            }
+        }
+        assertEquals(Kind.LOGO_ON_DARK, out.kind)
+        assertTrue(Integer.toHexString(out.at(128, 56)), r(out.at(128, 56)) < 110)
+    }
+
+    @Test
     fun outlinedSymbolOnAColorIsOnlyDimmed() {
         val out = render { x, y -> if (disc(x, y, 60)) white else if (disc(x, y, 72)) black else green }
         assertEquals(Kind.DIMMED, out.kind)
@@ -306,7 +338,7 @@ class IosDarkRendererTest {
 
     @Test
     fun smallSymbolGrowsAndLargeOneDoesNot() {
-        assertEquals(green, icon(white, green, r = 50).at(128, 128 + 70))
+        assertVividGreen(icon(white, green, r = 50).at(128, 128 + 70))
         assertPlate(icon(white, green, r = 85).at(128, 128 + 92))
     }
 

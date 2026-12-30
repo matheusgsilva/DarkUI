@@ -19,6 +19,7 @@ class GeneratedPackBuilder(
         private const val MANIFEST = "AndroidManifest.xml"
 
         private val SLOT_REGEX = Regex("^res/.*/icon_(\\d{4})\\.png$")
+        private val COVER_REGEX = Regex("^res/.*/pack_icon\\.png$")
         private val REPLACED_ASSETS = setOf(
             "assets/appfilter.xml",
             "assets/drawable.xml",
@@ -50,10 +51,13 @@ class GeneratedPackBuilder(
             bitmapPng(requireNotNull(item.generated).bitmap)
         }
 
+        val cover = bitmapPng(PackCover.draw(generated))
+
         context.assets.open("darkui-template.apk").use { templateStream ->
             ZipInputStream(templateStream.buffered()).use { zin ->
                 AlignedZipWriter(unsigned.outputStream().buffered()).use { zip ->
                     var replacedSlots = 0
+                    var hasCover = false
                     var entry = zin.nextEntry
 
                     while (entry != null) {
@@ -66,6 +70,10 @@ class GeneratedPackBuilder(
                             index != null && index < generatedPngs.size -> {
                                 zip.write(name, generatedPngs[index], stored = false)
                                 replacedSlots++
+                            }
+                            COVER_REGEX.matches(name) -> {
+                                zip.write(name, cover, stored = false)
+                                hasCover = true
                             }
                             name == MANIFEST ->
                                 zip.write(name, BinaryManifest.clearTestOnly(bytes), stored = false)
@@ -83,6 +91,8 @@ class GeneratedPackBuilder(
                     check(replacedSlots == generatedPngs.size) {
                         "Template has $replacedSlots usable slots for ${generatedPngs.size} icons"
                     }
+
+                    check(hasCover) { "Template has no pack icon" }
 
                     val drawables = PackMetadata.buildDrawableList(generated.size).toByteArray()
                     zip.write(

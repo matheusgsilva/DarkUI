@@ -86,15 +86,19 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         }
         val fromWhite = plain || (white >= symbol.size * 0.6f && dark <= symbol.size * 0.01f && !touchesEdge)
         if (!fromWhite && dark < symbol.size * 0.93f) return null
-        val color = IntArray(n) { readable(split.base[it]) }
+        val color = IntArray(n) { vivid(readable(split.base[it])) }
         val alpha = split.alpha.copyOf()
-        val accent = BooleanArray(n) {
-            !plain && alpha[it] > 0.5f && isColorful(split.color[it]) &&
+        val colored = BooleanArray(n) {
+            alpha[it] > 0.5f && isColorful(split.color[it]) &&
                 symbolWhiteness(split.color[it], split.base[it]) < 0f &&
                 !isShadow(split.color[it], split.base[it])
         }
         // Real accents have a body; a thin line is just a blurred edge.
-        val body = dilate(erode(accent, size / 64), size / 64)
+        val body = dilate(erode(colored, size / 64), size / 64)
+        // An accent in the color of the background (the red bookmark of a red
+        // Bible) would vanish in a symbol that takes that same color.
+        if (fromWhite && (0 until n).count { body[it] && colored[it] && distance(split.color[it], color[it]) < 90f } > symbol.size * 0.01f) return null
+        val accent = BooleanArray(n) { !plain && colored[it] }
         val fullDepth = localMax(FloatArray(n) { if (accent[it]) depth(split.color[it]) else 0f }, size / 24)
         // A darker shape smaller than the symbol belongs to the drawing (the
         // beam of AlfredCamera); a disc or long shadow behind it does not.
@@ -165,12 +169,42 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
             // One color: make it readable as a whole; small details keep theirs.
             for (i in 0 until n) if (distance(split.color[i], tone) < 26f) color[i] = readable(tone)
         }
+        deepenHighlight(color, split.alpha, symbol)
         if (inner != null) for (i in 0 until n) if (inner.area[i]) {
             // Blend over the new logo color, so the soft edge has no halo.
             color[i] = mix(split.base[i], color[i], split.alpha[i])
             alpha[i] = 1f
         }
         return compose(color, alpha, Kind.LOGO_ON_DARK)
+    }
+
+    /**
+     * A pale highlight on a logo of one color (the lilac glow of Messages)
+     * looks washed out on the dark plate, so it takes the color of the rest.
+     */
+    private fun deepenHighlight(color: IntArray, alpha: FloatArray, symbol: List<Int>) {
+        val pale = symbol.count { saturation(color[it]) < 0.6f }
+        if (pale < symbol.size * 0.05f || pale > symbol.size * 0.32f) return
+        val main = mean(symbol.filter { saturation(color[it]) >= 0.6f }.map { color[it] })
+        val tone = hue(main)
+        val isOneColor = isColorful(main) && symbol.count {
+            val turn = abs(hue(color[it]) - tone)
+            isColorful(color[it]) && min(turn, 6f - turn) < 0.85f
+        } >= symbol.size * 0.97f
+        if (!isOneColor) return
+        for (i in 0 until n) if (alpha[i] > 0f) {
+            val wash = ((0.8f - saturation(color[i])) / 0.45f).coerceIn(0f, 1f)
+            color[i] = vivid(mix(color[i], main, wash * 0.8f))
+        }
+    }
+
+    /** Colors look duller on a dark plate than as a full background. */
+    private fun vivid(c: Int): Int {
+        if (!isColorful(c)) return c
+        val top = max(red(c), max(green(c), blue(c))).toFloat()
+        val gain = min(255f / top, 1.15f)
+        fun channel(v: Int) = ((top - (top - v) * 1.12f) * gain).coerceIn(0f, 255f)
+        return rgb(channel(red(c)), channel(green(c)), channel(blue(c)))
     }
 
     private class InnerWhite(val area: BooleanArray, val isBadge: Boolean)
@@ -876,6 +910,11 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
                 g -> (b - r) / d + 2f
                 else -> (r - g) / d + 4f
             }
+        }
+
+        fun saturation(c: Int): Float {
+            val top = max(red(c), max(green(c), blue(c)))
+            return if (top == 0) 0f else 1f - min(red(c), min(green(c), blue(c))) / top.toFloat()
         }
 
         fun isColorful(c: Int) =

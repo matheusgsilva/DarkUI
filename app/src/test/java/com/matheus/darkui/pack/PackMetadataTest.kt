@@ -68,4 +68,15 @@ class PackMetadataTest {
         assertFalse(xml.contains("icon_0003"))
         assertEquals(3, Regex("""<item drawable="icon_\d{4}" />""").findAll(xml).count())
     }
+
+    @Test
+    fun coverShowsKnownAppsFirstAndNeverRepeats() {
+        val packages = (1..12).map { "app.$it" } + "com.whatsapp"
+        val chosen = PackCover.choose(packages)
+
+        assertEquals(9, chosen.size)
+        assertEquals(9, chosen.distinct().size)
+        assertEquals(12, chosen.first())
+        assertEquals(listOf(0), PackCover.choose(listOf("only.app")))
+    }
 }

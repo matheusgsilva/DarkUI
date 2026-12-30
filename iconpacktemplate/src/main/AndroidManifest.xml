@@ -3,7 +3,7 @@
     <application
         android:allowBackup="false"
         android:hasCode="true"
-        android:icon="@drawable/iconback"
+        android:icon="@drawable/pack_icon"
         android:label="DarkUI Generated"
         android:theme="@style/Theme.DarkUIPack">
 

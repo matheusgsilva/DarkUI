@@ -64,6 +64,8 @@ jobs:
                   f"icon candidates={len(candidates)}"
               )
 
+              assert any(re.search(r"^res/.*/pack_icon\.png$", n) for n in all_names), "pack icon missing"
+
               digests = {hashlib.sha256(z.read(name)).digest() for name in names}
               assert len(digests) == 1024, (
                   f"AAPT deduplicated icon slots: only {len(digests)} unique payloads"
