@@ -69,7 +69,7 @@ class IosDarkRendererTest {
     @Test
     fun outlineIsAlwaysTheShapeOfThePhone() {
         val icons = listOf(icon(white, green), icon(red, white), icon(white, black), icon(red, green))
-        assertEquals(4, icons.map { it.kind }.toSet().size)
+        assertEquals(3, icons.map { it.kind }.toSet().size)
         for (out in icons) for (i in out.pixels.indices) {
             assertEquals(if (outside(i % s, i / s)) 0 else 255, out.pixels[i] ushr 24)
         }
@@ -118,13 +118,14 @@ class IosDarkRendererTest {
         // True Skate: a dark board that leaves the icon, on a pale floor.
         val out = render { x, y ->
             if (disc(x, y, 25)) white
+            else if (x in 180..230 && y in 80..120) red
             else if (y in 70..185 && x > 40) 0xFF2A2A2A.toInt()
             else 0xFFF2F4F0.toInt()
         }
         assertEquals(Kind.DIMMED, out.kind)
         assertTrue(r(out.at(128, 25)) < 90)
         assertTrue(r(out.at(128, 128)) > 220)
-        assertTrue(r(out.at(200, 100)) in 25..60)
+        assertTrue(r(out.at(200, 150)) in 25..60)
     }
 
     @Test
@@ -220,9 +221,11 @@ class IosDarkRendererTest {
     // Found on a real Galaxy.
 
     @Test
-    fun bookThatFillsTheIconIsOnlyDimmed() {
+    fun bookThatFillsTheIconLosesOnlyTheCover() {
         val out = render { x, y -> if (y in 190..249 && x > 12 || (y in 80..110 && x in 60..190)) white else 0xFFC23A3A.toInt() }
-        assertEquals(Kind.DIMMED, out.kind)
+        assertEquals(Kind.LOGO_ON_DARK, out.kind)
+        assertPlate(out.at(128, 140))
+        assertEquals(white, out.at(128, 220))
     }
 
     @Test
@@ -317,7 +320,8 @@ class IosDarkRendererTest {
             else if (x in 45..210 && y in 160..200 || x in 60..195 && y in 60..90) white
             else dark
         }
-        assertEquals(Kind.DIMMED, out.kind)
+        assertEquals(Kind.LOGO_ON_DARK, out.kind)
+        assertPlate(out.at(128, 130))
         assertTrue(r(out.at(75, 178)) - g(out.at(75, 178)) > 100)
         assertTrue(g(out.at(150, 180)) > 200)
     }
@@ -351,9 +355,11 @@ class IosDarkRendererTest {
     }
 
     @Test
-    fun outlinedSymbolOnAColorIsOnlyDimmed() {
+    fun outlinedFigureLosesOnlyTheBackground() {
         val out = render { x, y -> if (disc(x, y, 60)) white else if (disc(x, y, 72)) black else green }
-        assertEquals(Kind.DIMMED, out.kind)
+        assertEquals(Kind.LOGO_ON_DARK, out.kind)
+        assertEquals(white, out.at(128, 128))
+        assertPlate(out.at(128, 25))
     }
 
     @Test
@@ -397,11 +403,11 @@ class IosDarkRendererTest {
     }
 
     @Test
-    fun coloredSymbolOnColorIsOnlyDimmed() {
+    fun coloredSymbolOnColorKeepsItsColor() {
         val out = icon(red, green)
-        assertEquals(Kind.DIMMED, out.kind)
-        assertTrue(g(out.at(128, 20)) in 90..210)
-        assertTrue(r(out.at(128, 128)) > 150)
+        assertEquals(Kind.LOGO_ON_DARK, out.kind)
+        assertPlate(out.at(128, 20))
+        assertEquals(red, out.at(128, 128))
     }
 
     @Test

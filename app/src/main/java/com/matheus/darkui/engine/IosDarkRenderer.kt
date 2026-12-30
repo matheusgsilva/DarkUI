@@ -36,11 +36,12 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
             recolor(loose(icon), icon)?.let { return it }
         }
         val square = fullBleed(icon)
-        separate(square)?.let { recolor(it, square) }?.let { return it }
+        val split = separate(square)
+        split?.let { recolor(it, square) }?.let { return it }
         // A circle without a background of its own (Chrome) is the symbol itself.
         if (isRound(icon)) recolor(loose(icon), square)?.let { return it }
         if (isDark(mean(square.asList()))) return finish(square, Kind.UNCHANGED)
-        return dim(square)
+        return split?.let { figureOnDark(it) } ?: dim(square)
     }
 
     // --------------------------------------------------------------- iOS rules
@@ -409,6 +410,52 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
      * Highlights come down to 0.925 and the average brightness towards 0.45, by
      * at most 35%. Midtones take most of it; white and black barely move.
      */
+    /**
+     * A figure in its own colors (a mascot, a book) loses only the background,
+     * like the dark icons apps provide on iOS.
+     */
+    private fun figureOnDark(split: Split): Output? {
+        val alpha = split.alpha.copyOf()
+        // Long shadows belong to the background.
+        val shade = BooleanArray(n) { alpha[it] > 0.05f && isShadow(split.color[it], split.base[it]) }
+        for (part in components(shade)) {
+            val onRim = part.any { it % size == 0 || it % size == size - 1 || it < size || it >= n - size }
+            if (onRim) for (i in part) alpha[i] = 0f
+        }
+        if (saturation(mean(split.base.asList())) < 0.4f) return null
+        val figure = BooleanArray(n) { alpha[it] > 0.5f }
+        val parts = components(figure)
+        val total = parts.sumOf { it.size }
+        val largest = parts.maxOfOrNull { it.size } ?: return null
+        if (total < n * 0.06f || total > n * 0.65f || largest < total * 0.2f || parts.count { it.size > size / 8 } > 30) return null
+        // Photos and game art: they fill the icon, melt into the background, or
+        // leave crumbs when they are cut out.
+        if (parts.size > 100) return null
+        val onRim = (0 until n).count {
+            figure[it] && (it % size == 0 || it % size == size - 1 || it < size || it >= n - size)
+        }
+        if (onRim > size * 1.5f) return null
+        val inner = erode(figure, size / 96, edgeIsOutside = false)
+        val deeper = erode(figure, size / 48, edgeIsOutside = false)
+        val outline = (0 until n).filter { inner[it] && !deeper[it] }
+        if (outline.count { distance(split.color[it], split.base[it]) < 45f } > outline.size * 0.12f) return null
+
+        // Black lines around the figure may melt into the plate; what is only
+        // black (the smile of Amazon) has to turn white.
+        val color = split.color.copyOf()
+        val weak = BooleanArray(n) { figure[it] && isDarkGray(color[it]) && contrast(color[it], PLATE_MIDDLE) < 2f }
+        val isMostlyBlack = weak.count { it } > total * 0.5f
+        for (part in components(weak)) {
+            var open = 0
+            var closed = 0
+            for (i in part) eachNeighbor(i) { j -> if (!figure[j]) open++ else if (!weak[j]) closed++ }
+            if (!isMostlyBlack && open < (open + closed) * 0.85f) continue
+            val soft = BooleanArray(n).also { m -> part.forEach { m[it] = true } }.let { dilate(it, 2) }
+            for (i in 0 until n) if (soft[i] && isDarkGray(color[i])) color[i] = WHITE
+        }
+        return compose(color, alpha, Kind.LOGO_ON_DARK)
+    }
+
     private fun leavesTheIcon(symbol: List<Int>, color: IntArray): Boolean {
         val margin = size / 64
         val onRim = symbol.count { i ->
@@ -422,6 +469,8 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
     private fun darkenScenery(px: IntArray): IntArray {
         val light = FloatArray(n) { luma(px[it]) }
         val pale = BooleanArray(n) { light[it] > 0.45f && saturation(px[it]) < 0.35f }
+        // A black and white photo has no object to tell from its background.
+        if ((0 until n).count { isColorful(px[it]) } < n * 0.03f) return px
         // The background fills long stretches of the rim. Thin links to what is
         // in front of it (letters, wheels) are cut by the erosion.
         val wide = erode(pale, size / 48, edgeIsOutside = false)
