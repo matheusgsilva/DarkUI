@@ -2,9 +2,12 @@ package com.matheus.darkui.data
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.graphics.drawable.Drawable
 import android.os.Build
+import android.util.DisplayMetrics
 import com.matheus.darkui.model.InstalledApp
 import com.matheus.darkui.model.LaunchComponent
 import com.matheus.darkui.util.BitmapUtils
@@ -36,7 +39,7 @@ class AppScanner(private val context: Context) {
                 runCatching {
                     val first = activities.first()
                     val label = first.loadLabel(pm)?.toString()?.trim().orEmpty().ifBlank { packageName }
-                    val drawable = first.loadIcon(pm)
+                    val drawable = loadOriginalIcon(first.activityInfo)
                     val bitmap = BitmapUtils.drawableToBitmap(drawable, 192)
                     val packageInfo = if (Build.VERSION.SDK_INT >= 33) {
                         pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
@@ -71,4 +74,15 @@ class AppScanner(private val context: Context) {
             }
             .sortedWith { a, b -> collator.compare(a.label, b.label) }
     }
+
+    /**
+     * Reads the icon from the app itself. PackageManager.loadIcon can return the
+     * icon of the active Samsung theme, so "Atualizar" would darken an icon that
+     * DarkUI had already darkened.
+     */
+    private fun loadOriginalIcon(info: ActivityInfo): Drawable =
+        runCatching {
+            pm.getResourcesForApplication(info.applicationInfo)
+                .getDrawableForDensity(info.iconResource, DisplayMetrics.DENSITY_XXXHIGH, null)
+        }.getOrNull() ?: info.loadIcon(pm)
 }

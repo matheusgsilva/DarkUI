@@ -10,27 +10,22 @@ automatically.
 
 ## Dark rendering strategy
 
-The renderer follows the iOS 18/26/27 **Dark** app-icon appearance: keep the icon
-recognizable, but rebuild it on a dark background and move the brand color into the
-symbol.
+Apple does not publish the algorithm behind the automatic dark icons of iOS, so this
+is a reimplementation of its visible behavior (`IosDarkRenderer`):
 
-- **One neutral dark plate:** every rebuilt background becomes the same graphite
-  plate (`#222226` at the top fading to `#0C0C0E`), never a darkened copy of the
-  brand color.
-- **Brand color moves to the glyph:** a white symbol drawn directly on a vivid
-  brand surface takes a light version of that brand color (a green chat bubble,
-  a blue envelope, a red bank logo). Gradient surfaces pass their local color, so
-  gradient brands get a gradient glyph. The tint is kept at a minimum luminance so
-  it stays readable on the plate.
-- **Colored and multicolor logos keep their colors**; only the background changes.
-- **Dark glyphs on light bases are lifted** so they stay visible on the plate.
-- **Enclosed details stay as authored:** white areas that do not touch the brand
-  surface (mascot eyes, lens highlights) are not tinted.
-- **Adaptive icons:** background and foreground layers are flattened through the
-  launcher mask, and only colors change, never geometry.
-- **Games and complex artwork:** the complete original artwork is preserved and only
-  its luminosity is reduced.
-- **Already-dark icons:** receive only a minimal treatment so they are not crushed.
+1. **Split background and symbol.** Adaptive icons already provide both layers. Flat
+   icons are separated by following the smooth surface that touches the border. The
+   Android 13 monochrome layer is used when neither works.
+2. **Dark plate.** Every background becomes the same `#313131` to `#141414` gradient.
+3. **Color the symbol.**
+   - white or black symbol on a brand color: the symbol takes the brand color,
+     including gradients;
+   - colored logo on white: keeps its colors;
+   - black symbol on white: turns white.
+4. **Leave the rest alone.** Icons that are already dark are kept. Games and artwork
+   that cannot be split are only dimmed.
+
+All icons, including round legacy ones, end on the same One UI-style squircle.
 
 ## Icon-pack pipeline
 
@@ -68,9 +63,8 @@ GitHub Actions performs all of the following:
    resource deduplication);
 3. builds Debug and Release main APKs;
 4. checks that the template APK is embedded in the main app;
-5. runs renderer tests for the iOS-style plate and brand-to-glyph color transfer,
-   adaptive/social-style icons, flat legacy icons, transparent glyphs,
-   games/complex artwork, and already-dark icons;
+5. runs renderer tests on brand, colored, monochrome, legacy, artwork and
+   already-dark icons;
 6. runs Android lint.
 
 ## Samsung flow
