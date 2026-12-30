@@ -48,24 +48,51 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         if (isDark(base)) return finish(square, Kind.UNCHANGED)
         val symbol = (0 until n).filter { split.alpha[it] > 0.95f }
         if (symbol.isEmpty()) return null
-        return if (isNearWhite(base)) logoOnDark(split, symbol) else takeBackground(split, symbol)
+        return if (isLightNeutral(base)) logoOnDark(split, symbol) else takeBackground(split, symbol)
     }
 
-    /** Only for a plain white or black symbol: outlines or a second color mean no. */
+    /**
+     * For a white symbol, which may carry colored accents (they keep their
+     * color), or a plain black one. Dark outlines or details mean no.
+     */
     private fun takeBackground(split: Split, area: List<Int>): Output? {
         val symbol = area.filter { !isShadow(split.color[it], split.base[it]) }
         if (symbol.size < area.size * 0.3f) return null
-        val white = symbol.count { towardsWhite(split.color[it], split.base[it]) > 0.35f || isNearWhite(split.color[it]) }
-        val black = symbol.count { isDarkGray(split.color[it]) }
-        val fromWhite = white >= symbol.size * 0.93f
-        if (!fromWhite && black < symbol.size * 0.93f) return null
-        val alpha = FloatArray(n) {
-            if (!fromWhite) split.alpha[it]
-            else towardsWhite(mix(split.base[it], split.color[it], split.alpha[it]), split.base[it])
-                .coerceAtLeast(0f)
+        val white = symbol.count { isWhitish(split, it) }
+        val dark = symbol.count { isDarkGray(split.color[it]) }
+        val plain = white >= symbol.size * 0.93f
+        // Colored accents only on a free-standing symbol, not on a scene.
+        val edge = size / 32
+        val touchesEdge = symbol.any {
+            it % size < edge || it % size >= size - edge || it / size < edge || it / size >= size - edge
         }
-        return compose(IntArray(n) { readable(split.base[it]) }, alpha, Kind.SYMBOL_TAKES_BACKGROUND)
+        val fromWhite = plain || (white >= symbol.size * 0.6f && dark <= symbol.size * 0.01f && !touchesEdge)
+        if (!fromWhite && dark < symbol.size * 0.93f) return null
+        val color = IntArray(n) { readable(split.base[it]) }
+        val alpha = split.alpha.copyOf()
+        val accent = BooleanArray(n) {
+            !plain && alpha[it] > 0.5f && isColorful(split.color[it]) &&
+                towardsWhite(split.color[it], split.base[it]) < 0f &&
+                !isShadow(split.color[it], split.base[it])
+        }
+        // Real accents have a body; a thin line is just a blurred edge.
+        val body = dilate(erode(accent, size / 64), size / 64)
+        if (fromWhite) for (i in 0 until n) {
+            if (alpha[i] <= 0f) continue
+            val whiteness = towardsWhite(mix(split.base[i], split.color[i], alpha[i]), split.base[i])
+            when {
+                accent[i] && body[i] -> color[i] = split.color[i]
+                whiteness >= 0f -> alpha[i] = whiteness
+                // Blurred joint between an accent and the white around it.
+                !plain && !isShadow(split.color[i], split.base[i]) -> Unit
+                else -> alpha[i] = 0f
+            }
+        }
+        return compose(color, alpha, Kind.SYMBOL_TAKES_BACKGROUND)
     }
+
+    private fun isWhitish(split: Split, i: Int) =
+        towardsWhite(split.color[i], split.base[i]) > 0.35f || isNearWhite(split.color[i])
 
     private fun logoOnDark(split: Split, symbol: List<Int>): Output {
         if (symbol.count { isDarkGray(split.color[it]) } >= symbol.size * 0.9f) {
@@ -75,13 +102,13 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         val color = if (inner?.isBadge == true) split.color.copyOf() else lightenDarkParts(split)
         val alpha = split.alpha.copyOf()
         val tone = mean(symbol.map { split.color[it] })
-        if (inner?.isBadge != true && symbol.count { distance(split.color[it], tone) < 26f } >= symbol.size * 0.9f) {
+        if (inner?.isBadge != true && contrast(tone, PLATE_BOTTOM) < 4.5f && symbol.count { distance(split.color[it], tone) < 26f } >= symbol.size * 0.9f) {
             // One color: make it readable as a whole; small details keep theirs.
             for (i in 0 until n) if (distance(split.color[i], tone) < 26f) color[i] = readable(tone)
         }
         if (inner != null) for (i in 0 until n) if (inner.area[i]) {
             // Blend over the new logo color, so the soft edge has no halo.
-            color[i] = mix(WHITE, color[i], split.alpha[i])
+            color[i] = mix(split.base[i], color[i], split.alpha[i])
             alpha[i] = 1f
         }
         return compose(color, alpha, Kind.LOGO_ON_DARK)
@@ -98,26 +125,38 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         val solid = BooleanArray(n) { split.alpha[it] > 0.5f }
         val hull = convexHull(solid) ?: return null
         val area = hull.count { it }
-        if (solid.count { it } < area * 0.62f) return null
         val rim = erode(hull, 2).let { inside -> BooleanArray(n) { hull[it] && !inside[it] } }
         val near = dilate(solid, size / 96)
-        val isBadge = area > n * 0.12f &&
+        val isBadge = area > n * 0.12f && solid.count { it } >= area * 0.62f &&
             (0 until n).count { rim[it] && near[it] } >= rim.count { it } * 0.86f
+
+        // Size of the piece of the logo each pixel belongs to; 0 when it is a
+        // letter or an outline, whose holes are just background.
+        val piece = IntArray(n)
+        for (part in components(solid)) {
+            val w = part.maxOf { it % size } - part.minOf { it % size } + 1
+            val h = part.maxOf { it / size } - part.minOf { it / size } + 1
+            if (part.size >= n * 0.05f && part.size >= w * h * 0.45f) for (i in part) piece[i] = part.size
+        }
 
         val drawing = BooleanArray(n)
         for (part in components(BooleanArray(n) { hull[it] && !solid[it] })) {
             if (part.size < size / 8) continue
-            val opening = part.count { rim[it] } / 2f
+            val around = ArrayList<Int>()
+            for (i in part) eachNeighbor(i) { j -> if (solid[j]) around += j }
             // Counters of black letters become see-through with the letters.
-            val around = part.flatMap { i -> buildList { eachNeighbor(i) { j -> if (solid[j]) add(split.color[j]) } } }
-            if (!isBadge && around.count { isDarkGray(it) } > around.size / 2) continue
-            if (opening == 0f || (isBadge && opening < 0.6f * sqrt(part.size.toFloat()))) {
-                part.forEach { drawing[it] = true }
-            }
+            if (!isBadge && around.count { isDarkGray(split.color[it]) } > around.size / 2) continue
+            val opening = part.count { rim[it] } / 2f
+            val belongs = if (opening == 0f) isBadge || part.size < 0.45f * around.maxOf { piece[it] }
+            else isBadge && opening < 0.6f * sqrt(part.size.toFloat())
+            if (belongs) part.forEach { drawing[it] = true }
         }
         val grown = dilate(drawing, size / 64)
         val inside = erode(hull, 3)
-        return InnerWhite(BooleanArray(n) { grown[it] && inside[it] && split.alpha[it] < 1f }, isBadge && drawing.any { it })
+        return InnerWhite(
+            BooleanArray(n) { grown[it] && inside[it] && split.alpha[it] < 1f },
+            isBadge && drawing.any { it }
+        )
     }
 
     private fun convexHull(m: BooleanArray): BooleanArray? {
@@ -184,6 +223,10 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
             val isMainShape = part.size > symbolArea * 0.35f
             if (plateEdges < edges * 0.25f && !isMainShape) continue
             if (symbolEdges > edges * 0.05f && isTile(part)) continue
+            // Already readable: it lies on white (the hands of the Clock).
+            val shape = BooleanArray(n).also { m -> part.forEach { m[it] = true } }
+            val ring = dilate(shape, size / 64).let { near -> (0 until n).filter { near[it] && !shape[it] } }
+            if (ring.count { split.alpha[it] > 0.95f && isNearWhite(split.color[it]) } > ring.size * 0.25f) continue
             for (i in part) out[i] = if (isDarkGray(out[i])) WHITE else readable(out[i])
         }
         return out
@@ -314,7 +357,11 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
     /** The background color, only darker. */
     private fun isShadow(c: Int, base: Int): Boolean {
         val k = luma(c) / max(luma(base), 0.01f)
-        return k in 0.45f..1f && distance(c, rgb(red(base) * k, green(base) * k, blue(base) * k)) < 24f
+        if (k !in 0.45f..1f) return false
+        if (distance(c, rgb(red(base) * k, green(base) * k, blue(base) * k)) < 24f) return true
+        if (!isColorful(c) || !isColorful(base)) return false
+        val turn = abs(hue(c) - hue(base))
+        return min(turn, 6f - turn) < 0.2f
     }
 
     /** Null when the icon has no clear background or no clear symbol. */
@@ -332,7 +379,7 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         }
 
         val isBase = BooleanArray(n) { surface[it] || dist[it] < 16f }
-        absorbSoftShadow(px, dist, isBase)
+        absorbSoftShadow(px, base, dist, isBase)
         val color = px.copyOf()
         val alpha = FloatArray(n)
         // Wide enough for the soft edges of low resolution icons.
@@ -372,20 +419,28 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         return same >= 3
     }
 
-    /** A drop shadow or glow fades from the background without any edge. */
-    private fun absorbSoftShadow(px: IntArray, dist: FloatArray, isBase: BooleanArray) {
+    /**
+     * A drop shadow or glow fades from the background without any edge, and
+     * ends at the logo. When it flows into a full color it is part of the logo.
+     */
+    private fun absorbSoftShadow(px: IntArray, base: IntArray, dist: FloatArray, isBase: BooleanArray) {
         val queue = IntArray(n)
         var tail = 0
         for (i in 0 until n) if (isBase[i]) queue[tail++] = i
         var head = 0
+        val soft = BooleanArray(n)
         while (head < tail) {
             val i = queue[head++]
             eachNeighbor(i) { j ->
-                if (!isBase[j] && dist[j] < 110f && distance(px[i], px[j]) < SMOOTH_STEP) {
-                    isBase[j] = true
+                if (!isBase[j] && !soft[j] && luma(px[j]) <= luma(base[j]) && distance(px[i], px[j]) < SMOOTH_STEP) {
+                    soft[j] = true
                     queue[tail++] = j
                 }
             }
+        }
+        for (part in components(soft)) {
+            val isLogo = part.count { dist[it] > 170f } > part.size * 0.1f
+            for (i in part) if (dist[i] < (if (isLogo) 40f else 110f)) isBase[i] = true
         }
     }
 
@@ -663,7 +718,22 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
 
         fun isDark(c: Int) = luma(c) < 0.32f && max(red(c), max(green(c), blue(c))) < 135
 
+        /** White, or the light gray of the Samsung Camera and Clock. */
+        fun isLightNeutral(c: Int) = isNearWhite(c) || (!isColorful(c) && luma(c) > 0.55f)
+
         fun isDarkGray(c: Int) = !isColorful(c) && luma(c) < 0.35f
+
+        /** 0 to 6. */
+        fun hue(c: Int): Float {
+            val r = red(c); val g = green(c); val b = blue(c)
+            val top = max(r, max(g, b))
+            val d = max(1, top - min(r, min(g, b))).toFloat()
+            return when (top) {
+                r -> ((g - b) / d + 6f) % 6f
+                g -> (b - r) / d + 2f
+                else -> (r - g) / d + 4f
+            }
+        }
 
         fun isColorful(c: Int) =
             max(red(c), max(green(c), blue(c))) - min(red(c), min(green(c), blue(c))) > 40

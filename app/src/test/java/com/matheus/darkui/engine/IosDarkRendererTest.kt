@@ -109,6 +109,46 @@ class IosDarkRendererTest {
         assertPlate(out.at(128, 100))
     }
 
+    // Samsung apps, as drawn since One UI 8.5.
+
+    private val gray = 0xFFBEC0C6.toInt()
+
+    @Test
+    fun samsungCameraKeepsWhiteBodyBlackLensAndRedDot() {
+        val out = render { x, y ->
+            when {
+                disc(x, y, 34) -> black
+                (x - 76) * (x - 76) + (y - 92) * (y - 92) <= 64 -> red
+                x in 55..200 && y in 70..186 -> white
+                else -> gray
+            }
+        }
+        assertEquals(Kind.LOGO_ON_DARK, out.kind)
+        assertPlate(out.at(128, 20))
+        assertEquals(black, out.at(128, 128))
+        assertEquals(white, out.at(180, 170))
+        assertTrue(out.pixels.any { it == red })
+    }
+
+    @Test
+    fun samsungClockKeepsBlackHandOnWhiteFace() {
+        val out = render { x, y ->
+            if (x in 128..218 && y in 124..132) black else if (disc(x, y, 76)) white else gray
+        }
+        assertPlate(out.at(128, 14))
+        assertEquals(white, out.at(128, 80))
+        assertEquals(black, out.at(170, 128))
+    }
+
+    @Test
+    fun samsungGalleryKeepsTheColoredCenter() {
+        val orange = 0xFFFF7A10.toInt()
+        val out = render { x, y -> if (disc(x, y, 20)) orange else if (disc(x, y, 70)) white else 0xFFD0108C.toInt() }
+        assertEquals(Kind.SYMBOL_TAKES_BACKGROUND, out.kind)
+        assertEquals(orange, out.at(128, 128))
+        assertTrue(b(out.at(128, 80)) > g(out.at(128, 80)) + 60)
+    }
+
     @Test
     fun outlinedSymbolOnAColorIsOnlyDimmed() {
         val out = render { x, y -> if (disc(x, y, 60)) white else if (disc(x, y, 72)) black else green }

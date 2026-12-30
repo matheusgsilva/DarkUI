@@ -12,8 +12,8 @@ Based on the automatic dark icons of iOS 18 (`IosDarkRenderer`):
 | Icon | Result |
 |---|---|
 | Already dark (Netflix, Uber, X) | Not changed |
-| Plain white or black symbol on a color | The symbol takes that color |
-| Logo on white | Keeps its colors and its inner white; black turns white |
+| White or black symbol on a color | The symbol takes that color; colored accents stay |
+| Logo on white or light gray (Samsung Camera, Clock) | Keeps its colors and its inner white; black turns white |
 | Anything else (mascots, photos, outlined symbols on a color) | Only dimmed |
 
 The new background is the iOS one, `#313131` to `#141414`. The outline is always the
