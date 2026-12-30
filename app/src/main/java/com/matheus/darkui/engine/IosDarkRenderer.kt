@@ -51,23 +51,30 @@ class IosDarkRenderer(private val size: Int) {
             val black = symbol.count { isNearBlack(split.color[it]) }
             val fromWhite = white >= symbol.size * 0.85f
             if (!fromWhite && black < symbol.size * 0.85f) return null
-            val alpha = FloatArray(n) {
-                if (!fromWhite) split.alpha[it]
-                else towardsWhite(mix(split.base[it], split.color[it], split.alpha[it]), split.base[it])
-                    .coerceAtLeast(0f)
+            val color = IntArray(n) { readable(split.base[it]) }
+            val alpha = split.alpha.copyOf()
+            if (fromWhite) for (i in 0 until n) {
+                val shown = mix(split.base[i], split.color[i], split.alpha[i])
+                val white = towardsWhite(shown, split.base[i])
+                when {
+                    white >= 0f -> alpha[i] = white
+                    // A badge in another color stays; the shadow of the symbol goes.
+                    isColorful(split.color[i]) && !isShadow(split.color[i], split.base[i]) -> color[i] = split.color[i]
+                    else -> alpha[i] = 0f
+                }
             }
-            return compose(IntArray(n) { readable(split.base[it]) }, alpha, Kind.SYMBOL_TAKES_BACKGROUND)
+            return compose(color, alpha, Kind.SYMBOL_TAKES_BACKGROUND)
         }
 
         if (symbol.count { isDarkGray(split.color[it]) } >= symbol.size * 0.9f) {
             return compose(IntArray(n) { WHITE }, split.alpha, Kind.SYMBOL_KEEPS_COLOR)
         }
+        val color = if (isNearWhite(base)) lightenDarkParts(split) else split.color.copyOf()
         val tone = mean(symbol.map { split.color[it] })
         if (symbol.count { distance(split.color[it], tone) < 26f } >= symbol.size * 0.9f) {
-            val color = readable(tone)
-            return compose(IntArray(n) { color }, split.alpha, Kind.SYMBOL_KEEPS_COLOR)
+            // One color: make it readable as a whole; small details keep theirs.
+            for (i in 0 until n) if (distance(split.color[i], tone) < 26f) color[i] = readable(tone)
         }
-        val color = if (isNearWhite(base)) lightenDarkParts(split) else split.color
         return compose(color, split.alpha, Kind.SYMBOL_KEEPS_COLOR)
     }
 
@@ -197,8 +204,10 @@ class IosDarkRenderer(private val size: Int) {
         val cx = (box.x0 + box.x1 + 1) / 2f
         val cy = (box.y0 + box.y1 + 1) / 2f
         val scaled = resample(icon, cx, cy, box.w / size.toFloat(), box.h / size.toFloat())
-        val outside = fill(scaled, erode(BooleanArray(n) { alphaOf(scaled[it]) > 245 }, 3))
-        return IntArray(n) { if (alphaOf(scaled[it]) > 245) scaled[it] else over(scaled[it], outside[it]) }
+        // The rim of old round icons carries a highlight or a shadow: rebuild it.
+        val body = erode(BooleanArray(n) { alphaOf(scaled[it]) > 245 }, if (isRound(icon)) size / 48 else 3)
+        val outside = fill(scaled, body)
+        return IntArray(n) { if (body[it]) scaled[it] else outside[it] }
     }
 
     private fun onWhite(icon: IntArray): IntArray {
@@ -216,6 +225,12 @@ class IosDarkRenderer(private val size: Int) {
 
     private fun fillRatio(icon: IntArray, box: Box) =
         icon.count { alphaOf(it) > 160 } / (box.w * box.h).toFloat()
+
+    /** The background color, only darker. */
+    private fun isShadow(c: Int, base: Int): Boolean {
+        val k = luma(c) / max(luma(base), 0.01f)
+        return k < 1f && distance(c, rgb(red(base) * k, green(base) * k, blue(base) * k)) < 40f
+    }
 
     /** Null when the icon has no clear background or no clear symbol. */
     private fun separate(px: IntArray): Split? {
@@ -248,7 +263,8 @@ class IosDarkRenderer(private val size: Int) {
                 if (dist[j] > dist[best]) best = j
             }
             val a = project(px[i], base[i], px[best])
-            alpha[i] = if (a >= 0f) a else if (isBase[i]) 0f else 1f
+            val share = dist[i] / dist[best]
+            alpha[i] = if (a >= 0f) a else if (isBase[i]) 0f else if (share < 0.6f) share else 1f
             if (alpha[i] < 0.97f) color[i] = px[best]
         }
         val coverage = alpha.count { it > 0.5f } / n.toFloat()

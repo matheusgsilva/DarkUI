@@ -63,6 +63,13 @@ class IosDarkRendererTest {
     }
 
     @Test
+    fun darkColoredSymbolOnWhiteGetsBrighter() {
+        val purple = 0xFF5A3E85.toInt()
+        val c = icon(purple, white).at(128, 128)
+        assertTrue(r(c) > r(purple) + 30 && b(c) > b(purple) + 30 && b(c) > g(c) + 50)
+    }
+
+    @Test
     fun blackSymbolOnWhiteTurnsWhite() = assertEquals(white, icon(black, white).at(128, 128))
 
     @Test
@@ -80,6 +87,16 @@ class IosDarkRendererTest {
     fun smallDarkDetailInsideALogoStaysDark() {
         val out = render { x, y -> if (disc(x, y, 20)) black else if (disc(x, y, 80)) red else white }
         assertEquals(black, out.at(128, 128))
+    }
+
+    @Test
+    fun badgeInAnotherColorSurvives() {
+        val blue = 0xFF1A73E8.toInt()
+        val out = render { x, y ->
+            if (disc(x - 70, y + 70, 18)) red else if (disc(x, y, 75)) white else blue
+        }
+        assertEquals(Kind.SYMBOL_TAKES_BACKGROUND, out.kind)
+        assertTrue(out.pixels.any { it == red })
     }
 
     @Test
