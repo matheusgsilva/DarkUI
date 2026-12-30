@@ -27,7 +27,7 @@ class IosDarkRendererTest {
     private fun b(c: Int) = c and 255
 
     private fun assertPlate(c: Int) =
-        assertTrue(Integer.toHexString(c), r(c) in 36..55 && r(c) == g(c) && g(c) == b(c))
+        assertTrue(Integer.toHexString(c), r(c) in 32..50 && r(c) == g(c) && g(c) == b(c))
 
     /** The background color, a little stronger to stand out on the dark plate. */
     private fun assertVividGreen(c: Int) =
@@ -82,6 +82,35 @@ class IosDarkRendererTest {
         assertEquals(black, out.at(128, 30))
         val row = (0 until 128).map { out.at(it, 128) }.first { it ushr 24 == 255 }
         assertTrue(Integer.toHexString(row), r(row) in 30..60)
+    }
+
+    @Test
+    fun darkLetterOnAWhiteTileIsCutOut() {
+        // Samsung Interpreter: a deep blue letter on a white tile.
+        val out = render { x, y ->
+            if (x in 115..141 && y in 90..166) 0xFF1D5F9C.toInt()
+            else if (x in 60..196 && y in 60..196) white else 0xFF4AA6F5.toInt()
+        }
+        assertEquals(Kind.SYMBOL_TAKES_BACKGROUND, out.kind)
+        assertPlate(out.at(128, 128))
+        assertTrue(b(out.at(80, 128)) > 200 && r(out.at(80, 128)) < 120)
+    }
+
+    @Test
+    fun lightColoredPartsNextToWhiteOnesKeepTheirColor() {
+        // Gaming Hub: white rings, a yellow and a light blue one, on purple.
+        val yellow = 0xFFFFD23C.toInt()
+        val out = render { x, y ->
+            when {
+                x in 60..110 && y in 60..110 || x in 146..196 && y in 146..196 -> white
+                x in 146..196 && y in 60..110 -> yellow
+                x in 60..110 && y in 146..196 -> 0xFF7FD4FF.toInt()
+                else -> 0xFF6008D8.toInt()
+            }
+        }
+        assertEquals(Kind.SYMBOL_TAKES_BACKGROUND, out.kind)
+        assertEquals(yellow, out.at(171, 85))
+        assertTrue(b(out.at(85, 85)) > 200 && g(out.at(85, 85)) < 140)
     }
 
     @Test

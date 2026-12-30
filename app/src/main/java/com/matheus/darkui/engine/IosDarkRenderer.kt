@@ -51,7 +51,7 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         val symbol = (0 until n).filter { split.alpha[it] > 0.95f }
         if (symbol.isEmpty()) return null
         // Something that fills a corner is part of a scene (a book, a photo).
-        if (!isNearWhite(base) && fillsCorner(symbol)) return null
+        if (!isNearWhite(base) && fillsCorner(symbol.filter { !isShadow(split.color[it], split.base[it]) })) return null
         // So is a dark drawing that runs out of the icon (the board of True Skate).
         if (isLightNeutral(base) && leavesTheIcon(symbol, split.color)) return null
         return if (isLightNeutral(base)) logoOnDark(split, symbol) else takeBackground(split, symbol)
@@ -82,19 +82,26 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         val white = symbol.count { isWhitish(split, it) }
         val dark = symbol.count { isDarkGray(split.color[it]) }
         val plain = white >= symbol.size * 0.93f
+        val ink = inkOnWhite(split)
+        val inked = area.count { ink[it] }
         // Colored accents only on a free-standing symbol, not on a scene.
         val edge = size / 32
         val touchesEdge = symbol.any {
             it % size < edge || it % size >= size - edge || it / size < edge || it / size >= size - edge
         }
-        val fromWhite = plain || (white >= symbol.size * 0.6f && dark <= symbol.size * 0.01f && !touchesEdge)
+        // A mascot or a scene has large darker shapes around its white parts.
+        val shadow = area.count { !ink[it] && isShadow(split.color[it], split.base[it]) }
+        val isLayered = shadow > symbol.size * 0.6f
+        val fromWhite = plain || !touchesEdge && !(isLayered && inked > symbol.size * 0.01f) &&
+            symbol.count { isDarkGray(split.color[it]) && !ink[it] } <= symbol.size * 0.01f &&
+            (white >= symbol.count { !ink[it] } * 0.6f || !isLayered && white >= symbol.size * 0.35f && isBrightDrawing(split, symbol, ink))
         if (!fromWhite && dark < symbol.size * 0.93f) return null
-        val color = IntArray(n) { vivid(readable(split.base[it])) }
+        val color = IntArray(n) { readable(vivid(split.base[it])) }
         val alpha = split.alpha.copyOf()
         val colored = BooleanArray(n) {
             alpha[it] > 0.5f && isColorful(split.color[it]) &&
                 symbolWhiteness(split.color[it], split.base[it]) < 0f &&
-                !isShadow(split.color[it], split.base[it])
+                !isShadow(split.color[it], split.base[it]) && !ink[it]
         }
         // Real accents have a body; a thin line is just a blurred edge.
         val body = dilate(erode(colored, size / 64), size / 64)
@@ -141,6 +148,7 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
                 else -> alpha[i] = 0f
             }
         }
+        if (fromWhite && inked > 0) cutInk(split, ink, color, alpha)
         return compose(color, alpha, Kind.SYMBOL_TAKES_BACKGROUND)
     }
 
@@ -381,14 +389,14 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         if (top == 0f) return@getOrPut WHITE
         var c = color
         var value = top
-        while (contrast(c, PLATE_BOTTOM) < 4.5f && value < 1f) {
+        while (contrast(c, PLATE_MIDDLE) < 4.5f && value < 1f) {
             value = min(1f, value + 0.01f)
             val k = value / top
             c = rgb(red(color) * k, green(color) * k, blue(color) * k)
         }
         val full = c
         var whiten = 0f
-        while (contrast(c, PLATE_BOTTOM) < 3f && whiten < 1f) {
+        while (contrast(c, PLATE_MIDDLE) < 2.9f && whiten < 1f) {
             whiten += 0.01f
             c = mix(full, WHITE, whiten)
         }
@@ -407,7 +415,7 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
             min(min(i % size, size - 1 - i % size), min(i / size, size - 1 - i / size)) == margin &&
                 luma(color[i]) < 0.45f && saturation(color[i]) < 0.35f
         }
-        return onRim > 4 * size * 0.1f
+        return onRim > 4 * size * 0.04f
     }
 
     /** The light, colorless background of a photo goes dark; what is in front of it stays. */
@@ -426,6 +434,9 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         for (i in 0 until n) scenery[i] = core[i] && pale[i]
         // Too little to matter, or everything: then nothing stands in front.
         if (scenery.count { it } / n.toFloat() !in 0.12f..0.85f) return px
+        // A light page at the bottom (the Bible) is an object, not a background.
+        val above = (0 until n / 2).count { scenery[it] } / scenery.count { it }.toFloat()
+        if (above !in 0.15f..0.85f) return px
 
         // Its darker shades follow, through smooth steps only: a sharp edge is
         // the outline of something in front.
@@ -481,6 +492,45 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         fun toLight(v: Float) = if (v > 8f) ((v + 16f) / 116f).pow(3) else v / 903.3f
         val gain = toLight(toLightness(y) * k) / y
         return rgb(encode(LINEAR[red(c)] * gain), encode(LINEAR[green(c)] * gain), encode(LINEAR[blue(c)] * gain))
+    }
+
+    /**
+     * Dark drawing on the white symbol: the eyes of a face, the letter on a
+     * tile. The symbol takes a deeper color, so it has to be cut out to be seen.
+     */
+    private fun inkOnWhite(split: Split): BooleanArray {
+        val inkArea = BooleanArray(n)
+        val dark = BooleanArray(n) {
+            split.alpha[it] > 0.5f && !isWhitish(split, it) &&
+                luma(split.color[it]) < max(0.35f, min(0.55f, luma(split.base[it]) * 0.95f))
+        }
+        val core = erode(dark, size / 128)
+        for (part in components(dark)) {
+            if (part.none { core[it] }) continue
+            val shape = BooleanArray(n).also { m -> part.forEach { m[it] = true } }
+            val near = dilate(shape, size / 64)
+            val far = dilate(shape, size / 32)
+            val ring = (0 until n).filter { far[it] && !near[it] }
+            if (ring.count { split.alpha[it] > 0.9f && (isWhitish(split, it) || dark[it]) } > ring.size * 0.9f) {
+                part.forEach { inkArea[it] = true }
+            }
+        }
+        return inkArea
+    }
+
+    /** Next to the white parts there are only light, colored ones (Gaming Hub). */
+    private fun isBrightDrawing(split: Split, symbol: List<Int>, ink: BooleanArray) =
+        symbol.count { !ink[it] && luma(split.color[it]) < luma(split.base[it]) + 0.2f } < symbol.size * 0.06f
+
+    private fun cutInk(split: Split, ink: BooleanArray, color: IntArray, alpha: FloatArray) {
+        val near = dilate(ink, size / 64)
+        val tone = luma(mean((0 until n).filter { ink[it] }.map { split.color[it] }))
+        for (i in 0 until n) if (near[i] && split.alpha[i] > 0.9f) {
+            if (!ink[i] && isColorful(split.color[i]) && luma(split.color[i]) > luma(split.base[i])) continue
+            color[i] = readable(vivid(split.base[i]))
+            alpha[i] = min(alpha[i].coerceAtLeast(if (ink[i]) 0f else 1f), 1f) *
+                ((luma(split.color[i]) - tone - 0.05f) / (0.9f - tone)).coerceIn(0f, 1f)
+        }
     }
 
     /** A disc that holds the white symbol (Contacts) stays: the disc keeps its deep tone, the symbol takes a light one. */
@@ -973,9 +1023,10 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
     }
 
     private companion object {
-        const val PLATE_TOP = 0xFF343434.toInt()
+        const val PLATE_TOP = 0xFF2E2E2E.toInt()
         /** iOS ends at #141414, which melts into a black wallpaper at the bottom. */
-        const val PLATE_END = 0xFF282828.toInt()
+        const val PLATE_END = 0xFF222222.toInt()
+        const val PLATE_MIDDLE = 0xFF282828.toInt()
         /** Colors are checked against the iOS plate, so they match it. */
         const val PLATE_BOTTOM = 0xFF141414.toInt()
         const val WHITE = -1

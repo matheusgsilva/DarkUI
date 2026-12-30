@@ -16,7 +16,7 @@ Based on the automatic dark icons of iOS 18 (`IosDarkRenderer`):
 | Logo on white or light gray (Samsung Camera, Clock) | Keeps its colors; black turns white, and inner white turns dark as on iOS |
 | Anything else (mascots, photos, outlined symbols on a color) | Only dimmed |
 
-The new background is close to the iOS one, `#343434` to `#282828` (iOS ends darker, and
+The new background is close to the iOS one, `#2E2E2E` to `#222222` (iOS ends darker, and
 the icon would melt into a black wallpaper). The outline is always the
 icon shape of the phone, so on a Galaxy it is the One UI one. Small symbols are
 enlarged, because Android draws them smaller than the iPhone does.
