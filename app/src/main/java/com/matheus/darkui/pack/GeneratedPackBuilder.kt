@@ -16,6 +16,7 @@ class GeneratedPackBuilder(
     companion object {
         const val MAX_ICONS = 1024
         private const val RESOURCE_TABLE = "resources.arsc"
+        private const val MANIFEST = "AndroidManifest.xml"
 
         private val SLOT_REGEX = Regex("^res/.*/icon_(\\d{4})\\.png$")
         private val REPLACED_ASSETS = setOf(
@@ -66,6 +67,8 @@ class GeneratedPackBuilder(
                                 zip.write(name, generatedPngs[index], stored = false)
                                 replacedSlots++
                             }
+                            name == MANIFEST ->
+                                zip.write(name, BinaryManifest.clearTestOnly(bytes), stored = false)
                             else -> zip.write(
                                 name,
                                 bytes,
