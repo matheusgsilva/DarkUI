@@ -95,12 +95,26 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         }
         // Real accents have a body; a thin line is just a blurred edge.
         val body = dilate(erode(accent, size / 64), size / 64)
+        // A darker shape smaller than the symbol belongs to the drawing (the
+        // beam of AlfredCamera); a disc or long shadow behind it does not.
+        val shade = BooleanArray(n) { alpha[it] > 0.5f && isShadow(split.color[it], split.base[it]) }
+        val shadeCore = erode(shade, size / 64)
+        val detail = BooleanArray(n)
+        for (part in components(shade)) {
+            if (part.none { shadeCore[it] }) continue
+            if (part.any { it % size < edge || it % size >= size - edge || it / size < edge || it / size >= size - edge }) continue
+            if (part.size in (symbol.size * 0.03f).toInt()..(symbol.size * 0.5f).toInt()) {
+                part.forEach { detail[it] = true }
+            }
+        }
         if (fromWhite) for (i in 0 until n) {
             if (alpha[i] <= 0f) continue
             val whiteness = towardsWhite(mix(split.base[i], split.color[i], alpha[i]), split.base[i])
             when {
-                accent[i] && body[i] -> color[i] = split.color[i]
-                whiteness >= 0f -> alpha[i] = whiteness
+                accent[i] && body[i] || detail[i] -> color[i] = split.color[i]
+                // Translucent white would turn muddy on a dark plate: the square
+                // root keeps it softer than solid white, but still a clear color.
+                whiteness >= 0f -> alpha[i] = min(1f, alpha[i] * sqrt(whiteness / alpha[i]))
                 // Blurred joint between an accent and the white around it.
                 !plain && !isShadow(split.color[i], split.base[i]) -> Unit
                 else -> alpha[i] = 0f
@@ -318,12 +332,30 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
     }
 
     private fun compose(color: IntArray, alpha: FloatArray, kind: Kind): Output {
+        dropEdgeRemains(alpha)
         val symbol = enlarge(IntArray(n) {
             ((alpha[it] * 255f).roundToInt() shl 24) or (color[it] and 0xFFFFFF)
         })
         return finish(IntArray(n) {
             over(symbol[it], mix(PLATE_TOP, PLATE_BOTTOM, (it / size) / (size - 1f)))
         }, kind)
+    }
+
+    /** The lit rim of an icon leaves thin marks along its border. */
+    private fun dropEdgeRemains(alpha: FloatArray) {
+        val near = size / 12
+        val parts = components(BooleanArray(n) { alpha[it] > 0.05f })
+        val total = parts.sumOf { it.size }
+        for (part in parts) {
+            if (part.size > total * 0.06f) continue
+            val inBorder = part.all { i ->
+                val x = i % size
+                val y = i / size
+                val corner = min(x, size - 1 - x) + min(y, size - 1 - y) < size / 4
+                corner || x < near || x >= size - near || y < near || y >= size - near
+            }
+            if (inBorder) for (i in part) alpha[i] = 0f
+        }
     }
 
     /**
@@ -531,8 +563,15 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
                 towardsWhite(px[i], base[i]) < 0.2f
         }
         if (white < other * 0.5f || white < n * 0.01f) return emptyList()
-        val area = dilate(erode(candidate, 2), 1)
-        return (0 until n).filter { area[it] && candidate[it] }
+        // Seen through the symbol means enclosed by it. Next to the open
+        // background, a different color is a shape of its own.
+        val open = dilate(surface, size / 48)
+        val area = BooleanArray(n)
+        for (part in components(erode(candidate, 2))) {
+            if (part.count { open[it] } <= part.size * 0.02f) part.forEach { area[it] = true }
+        }
+        val grown = dilate(area, 1)
+        return (0 until n).filter { grown[it] && candidate[it] }
     }
 
     // ------------------------------------------------------------------ pixels

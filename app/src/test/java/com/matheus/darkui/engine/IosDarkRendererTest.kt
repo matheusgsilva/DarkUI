@@ -191,6 +191,29 @@ class IosDarkRendererTest {
     }
 
     @Test
+    fun translucentWhiteStaysVivid() {
+        // White at 50% over red: the pale bars of the Voice Recorder.
+        val out = render { x, y ->
+            if (y !in 70..186) 0xFFF02020.toInt()
+            else if (x in 80..110) white else if (x in 146..176) 0xFFF88F8F.toInt() else 0xFFF02020.toInt()
+        }
+        assertEquals(Kind.SYMBOL_TAKES_BACKGROUND, out.kind)
+        val solid = r(out.at(95, 128)); val pale = r(out.at(161, 128))
+        assertTrue("solid=$solid pale=$pale", pale > 160 && pale < solid)
+    }
+
+    @Test
+    fun smallDarkerShapeOfTheDrawingIsKept() {
+        val tan = 0xFFD98A35.toInt()
+        val out = render { x, y ->
+            if (x in 110..160 && y in 160..195) tan
+            else if (x in 60..195 && y in 60..180) white else 0xFFFFB040.toInt()
+        }
+        assertEquals(Kind.SYMBOL_TAKES_BACKGROUND, out.kind)
+        assertEquals(tan, out.at(135, 178))
+    }
+
+    @Test
     fun outlinedSymbolOnAColorIsOnlyDimmed() {
         val out = render { x, y -> if (disc(x, y, 60)) white else if (disc(x, y, 72)) black else green }
         assertEquals(Kind.DIMMED, out.kind)
