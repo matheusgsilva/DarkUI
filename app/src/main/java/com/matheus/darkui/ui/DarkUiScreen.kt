@@ -255,7 +255,7 @@ private fun AppIconRow(item: AppIconItem) {
 
             item.generated?.let {
                 Text(
-                    "${it.method} • ${(it.confidence * 100).toInt()}%",
+                    it.method,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

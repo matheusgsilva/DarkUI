@@ -33,9 +33,10 @@ class DarkIconEngineTest {
         val out = DarkIconEngine(256).generate(icon).bitmap
 
         assertEquals(256, out.width)
+        // Drawn at half of the viewport (64..192), enlarged to 62% (49..207).
         assertTrue(Color.green(out.getPixel(128, 128)) > 180)
-        assertTrue(Color.green(out.getPixel(76, 128)) > 180)
-        assertTrue(Color.green(out.getPixel(48, 128)) < 60)
+        assertTrue(Color.green(out.getPixel(56, 128)) > 180)
+        assertTrue(Color.green(out.getPixel(40, 128)) < 60)
         assertEquals(0, Color.alpha(out.getPixel(0, 0)))
     }
 }

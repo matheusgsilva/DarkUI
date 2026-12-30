@@ -2,67 +2,56 @@ package com.matheus.darkui.engine
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
-import android.os.Build
 import com.matheus.darkui.model.SmartIconResult
 import com.matheus.darkui.util.BitmapUtils
 
-/** Feeds Android drawables to [IosDarkRenderer], keeping adaptive layers apart. */
-class DarkIconEngine(private val size: Int = 256) {
+/** Android side of [IosDarkRenderer]: drawable in, bitmap out. */
+class DarkIconEngine(private val outputSize: Int = 256) {
     companion object {
         /** Part of the cache key: bump it whenever the rendering changes. */
-        const val ENGINE_VERSION = 27
+        const val ENGINE_VERSION = 28
+
+        /** Larger than the output, so enlarged symbols stay sharp. */
+        private const val WORK_SIZE = 384
     }
 
-    private val renderer = IosDarkRenderer(size)
+    private val renderer = IosDarkRenderer(WORK_SIZE)
 
-    fun generate(drawable: Drawable, isGame: Boolean = false): SmartIconResult {
-        val adaptive = drawable as? AdaptiveIconDrawable
-        val background = adaptive?.background
-        val foreground = adaptive?.foreground
-        val hasLayers = background != null && foreground != null
+    fun generate(drawable: Drawable): SmartIconResult {
+        val source = IntArray(WORK_SIZE * WORK_SIZE)
+        square(drawable).getPixels(source, 0, WORK_SIZE, 0, 0, WORK_SIZE, WORK_SIZE)
+        val output = renderer.render(source)
 
-        val output = renderer.render(
-            IosDarkRenderer.Input(
-                flat = pixels(BitmapUtils.drawableToBitmap(drawable, size)),
-                background = if (hasLayers) layer(background) else null,
-                foreground = if (hasLayers) layer(foreground) else null,
-                monochrome = if (hasLayers && Build.VERSION.SDK_INT >= 33) {
-                    layer(adaptive?.monochrome)
-                } else {
-                    null
-                },
-                keepArtwork = isGame
-            )
-        )
-
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        bitmap.setPixels(output.pixels, 0, size, 0, 0, size, size)
+        val large = Bitmap.createBitmap(WORK_SIZE, WORK_SIZE, Bitmap.Config.ARGB_8888)
+        large.setPixels(output.pixels, 0, WORK_SIZE, 0, 0, WORK_SIZE, WORK_SIZE)
+        val bitmap = Bitmap.createScaledBitmap(large, outputSize, outputSize, true)
         return when (output.kind) {
-            IosDarkRenderer.Kind.BRAND_GLYPH ->
-                SmartIconResult(bitmap, "Dark iOS • cor da marca no símbolo", 0.97f)
-            IosDarkRenderer.Kind.COLOR_GLYPH ->
-                SmartIconResult(bitmap, "Dark iOS • logo sobre fundo escuro", 0.95f)
-            IosDarkRenderer.Kind.ALREADY_DARK ->
-                SmartIconResult(bitmap, "Dark iOS • já era escuro", 0.99f)
-            IosDarkRenderer.Kind.ARTWORK ->
-                SmartIconResult(bitmap, "Dark iOS • arte preservada", 0.85f)
+            IosDarkRenderer.Kind.SYMBOL_TAKES_BACKGROUND ->
+                SmartIconResult(bitmap, "iOS • símbolo na cor do fundo")
+            IosDarkRenderer.Kind.SYMBOL_KEEPS_COLOR ->
+                SmartIconResult(bitmap, "iOS • fundo escuro")
+            IosDarkRenderer.Kind.DIMMED ->
+                SmartIconResult(bitmap, "iOS • só escurecido")
         }
     }
 
-    /** Layers are 108dp wide and the launcher shows the central 72dp. */
-    private fun layer(drawable: Drawable?): IntArray? {
-        if (drawable == null) return null
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val old = drawable.copyBounds()
-        val bleed = size / 4
-        drawable.setBounds(-bleed, -bleed, size + bleed, size + bleed)
-        drawable.draw(Canvas(bitmap))
-        drawable.bounds = old
-        return pixels(bitmap)
+    /** Adaptive icons as the full square under the launcher mask, like an iOS icon. */
+    private fun square(drawable: Drawable): Bitmap {
+        if (drawable !is AdaptiveIconDrawable) return BitmapUtils.drawableToBitmap(drawable, WORK_SIZE)
+        val bitmap = Bitmap.createBitmap(WORK_SIZE, WORK_SIZE, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.BLACK)
+        // Layers are 108dp wide and the launcher shows the central 72dp.
+        val bleed = WORK_SIZE / 4
+        for (layer in listOfNotNull(drawable.background, drawable.foreground)) {
+            val old = layer.copyBounds()
+            layer.setBounds(-bleed, -bleed, WORK_SIZE + bleed, WORK_SIZE + bleed)
+            layer.draw(canvas)
+            layer.bounds = old
+        }
+        return bitmap
     }
-
-    private fun pixels(bitmap: Bitmap): IntArray =
-        IntArray(size * size).also { bitmap.getPixels(it, 0, size, 0, 0, size, size) }
 }

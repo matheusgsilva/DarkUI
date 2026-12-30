@@ -3,7 +3,6 @@ package com.matheus.darkui.data
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.os.Build
@@ -54,11 +53,6 @@ class AppScanner(private val context: Context) {
                         packageInfo.versionCode.toLong()
                     }
 
-                    val appInfo = first.activityInfo.applicationInfo
-                    @Suppress("DEPRECATION")
-                    val isGame = appInfo.category == ApplicationInfo.CATEGORY_GAME ||
-                        (appInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0
-
                     InstalledApp(
                         packageName = packageName,
                         label = label,
@@ -67,8 +61,7 @@ class AppScanner(private val context: Context) {
                             LaunchComponent(it.activityInfo.packageName, it.activityInfo.name)
                         }.distinct(),
                         sourceDrawable = drawable,
-                        originalBitmap = bitmap,
-                        isGame = isGame
+                        originalBitmap = bitmap
                     )
                 }.getOrNull()
             }

@@ -295,16 +295,12 @@ class DarkUiViewModel(application: Application) : AndroidViewModel(application) 
             cache.get(item.app.packageName, item.app.versionCode)?.let {
                 return SmartIconResult(
                     bitmap = it,
-                    method = "Dark automático • cache",
-                    confidence = 1f
+                    method = "iOS • pronto"
                 )
             }
         }
 
-        val generated = engine.generate(
-            drawable = item.app.sourceDrawable,
-            isGame = item.app.isGame
-        )
+        val generated = engine.generate(item.app.sourceDrawable)
 
         cache.put(
             packageName = item.app.packageName,

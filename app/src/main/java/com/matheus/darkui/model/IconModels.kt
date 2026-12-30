@@ -14,14 +14,12 @@ data class InstalledApp(
     val versionCode: Long,
     val components: List<LaunchComponent>,
     val sourceDrawable: Drawable,
-    val originalBitmap: Bitmap,
-    val isGame: Boolean = false
+    val originalBitmap: Bitmap
 )
 
 data class SmartIconResult(
     val bitmap: Bitmap,
-    val method: String,
-    val confidence: Float
+    val method: String
 )
 
 data class AppIconItem(

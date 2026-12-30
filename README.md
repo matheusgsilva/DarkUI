@@ -5,27 +5,22 @@ appearance for every launchable app on the phone, builds a standard Android icon
 APK on-device, signs it, and opens Samsung Theme Park so the generated pack can be
 applied to One UI Home.
 
-There are no Dark/AMOLED/Tinted/manual per-app modes. The renderer makes the decision
-automatically.
+## Dark rendering
 
-## Dark rendering strategy
+Same rules as the automatic dark icons of iOS 18 (`IosDarkRenderer`):
 
-Apple does not publish the algorithm behind the automatic dark icons of iOS, so this
-is a reimplementation of its visible behavior (`IosDarkRenderer`):
+| Icon | Result |
+|---|---|
+| White or black symbol on a color | The symbol takes that color |
+| Colored symbol on white or black | Keeps its colors |
+| Black symbol on white | Turns white |
+| No clear symbol, or a colored symbol on a color | The whole icon is dimmed |
 
-1. **Split background and symbol.** Adaptive icons already provide both layers. Flat
-   icons are separated by following the smooth surface that touches the border. The
-   Android 13 monochrome layer is used when neither works.
-2. **Dark plate.** Every background becomes the same `#313131` to `#141414` gradient.
-3. **Color the symbol.**
-   - white or black symbol on a brand color: the symbol takes the brand color,
-     including gradients;
-   - colored logo on white: keeps its colors;
-   - black symbol on white: turns white.
-4. **Leave the rest alone.** Icons that are already dark are kept. Games and artwork
-   that cannot be split are only dimmed.
+The background is always the system one, `#313131` to `#141414`.
 
-All icons, including round legacy ones, end on the same One UI-style squircle.
+Two things differ from iOS: small symbols are enlarged, because Android draws them
+smaller than the iPhone does, and shaded symbols and curved gradients (Telegram,
+Instagram) are accepted, because on the iPhone those apps ship their own dark icon.
 
 ## Icon-pack pipeline
 
@@ -63,8 +58,7 @@ GitHub Actions performs all of the following:
    resource deduplication);
 3. builds Debug and Release main APKs;
 4. checks that the template APK is embedded in the main app;
-5. runs renderer tests on brand, colored, monochrome, legacy, artwork and
-   already-dark icons;
+5. runs the renderer tests;
 6. runs Android lint.
 
 ## Samsung flow
