@@ -191,7 +191,11 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         // Size of the piece of the logo each pixel belongs to; 0 when it is a
         // letter or an outline, whose holes are just background.
         val piece = IntArray(n)
-        for (part in components(solid)) {
+        val pieceId = IntArray(n) { -1 }
+        val pieces = components(solid)
+        val pieceTone = pieces.map { part -> mean(part.map { split.color[it] }) }
+        pieces.forEachIndexed { id, part ->
+            for (i in part) pieceId[i] = id
             val w = part.maxOf { it % size } - part.minOf { it % size } + 1
             val h = part.maxOf { it / size } - part.minOf { it / size } + 1
             if (part.size >= n * 0.05f && part.size >= w * h * 0.45f) for (i in part) piece[i] = part.size
@@ -210,8 +214,14 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
             if (!belongs) continue
             // iOS treats inner white as background, so it turns dark (the
             // YouTube triangle). Only on a dark logo it stays, to be readable.
+            // It also stays where it parts two colors, like the ring of Chrome.
             val tone = mean(around.map { split.color[it] })
-            if (contrast(tone, PLATE_BOTTOM) < 3f) part.forEach { drawing[it] = true }
+            val outer = pieceId[around.maxBy { piece[it] }]
+            val partsColors = opening == 0f && around.any {
+                pieces[pieceId[it]].size > part.size / 2 && isColorful(pieceTone[pieceId[it]]) &&
+                    distance(pieceTone[pieceId[it]], pieceTone[outer]) > 90f
+            }
+            if (contrast(tone, PLATE_BOTTOM) < 3f || partsColors) part.forEach { drawing[it] = true }
         }
         val grown = dilate(drawing, size / 64)
         val inside = erode(hull, 3)
@@ -472,15 +482,30 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         // On an off-white background, pure white is the same white.
         val whiteBase = isNearWhite(mean(base.asList()))
         val isBase = BooleanArray(n) {
-            surface[it] || dist[it] < 16f || whiteBase && distance(px[it], WHITE) < 24f
+            surface[it] || dist[it] < (if (whiteBase) 10f else 16f) ||
+                whiteBase && distance(px[it], WHITE) < 24f && luma(px[it]) >= luma(base[it])
         }
         absorbSoftShadow(px, base, dist, isBase)
+        var paleBody = BooleanArray(n)
+        if (whiteBase) {
+            // Very pale areas count as part of the logo only when they have a
+            // body; a pale line around it is a soft edge or image noise.
+            val pale = BooleanArray(n) { !isBase[it] && dist[it] < 60f }
+            val core = erode(pale, size / 96)
+            val body = dilate(core, size / 64)
+            val besideBase = dilate(isBase, size / 96)
+            for (part in components(pale)) {
+                val isLine = part.none { core[it] }
+                for (i in part) if (isLine || !body[i] && besideBase[i]) isBase[i] = true
+            }
+            paleBody = core
+        }
         val color = px.copyOf()
         val alpha = FloatArray(n)
         // Wide enough for the soft edges of low resolution icons.
         val reach = size / 64
         val nearBase = dilate(isBase, reach)
-        val nearSymbol = dilate(BooleanArray(n) { !isBase[it] && dist[it] > 30f }, reach - 1)
+        val nearSymbol = dilate(BooleanArray(n) { !isBase[it] && dist[it] > 30f || paleBody[it] }, reach - 1)
         for (i in 0 until n) {
             if (!nearBase[i]) { alpha[i] = 1f; continue }
             if (!nearSymbol[i]) continue
@@ -534,8 +559,18 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
             }
         }
         for (part in components(soft)) {
-            val isLogo = part.count { dist[it] > 170f } > part.size * 0.1f
-            for (i in part) if (dist[i] < (if (isLogo) 40f else 110f)) isBase[i] = true
+            // A shadow meets the background softly all along; a pale shape
+            // (the light tile of Translate) only at its palest corner.
+            var soften = 0
+            var border = 0
+            for (i in part) eachNeighbor(i) { j ->
+                if (!soft[j]) {
+                    border++
+                    if (isBase[j]) soften++
+                }
+            }
+            val isLogo = soften < border * 0.35f || part.count { dist[it] > 170f } > part.size * 0.1f
+            for (i in part) if (dist[i] < (if (isLogo) 0f else 110f)) isBase[i] = true
         }
     }
 
@@ -548,7 +583,7 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         val tint = mean(rim.map { px[it] })
         if (rim.count { distance(px[it], tint) < 14f } >= rim.size * 0.8f) {
             val plain = mean(rim.map { px[it] }.filter { distance(it, tint) < 14f })
-            return BooleanArray(n) { distance(px[it], plain) < 12f }
+            return BooleanArray(n) { distance(px[it], plain) < (if (isNearWhite(plain)) 8f else 12f) }
         }
         // Grow only through flat areas, so a blurred edge is not a gradient.
         val flat = BooleanArray(n) { i ->

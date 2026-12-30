@@ -227,6 +227,30 @@ class IosDarkRendererTest {
     }
 
     @Test
+    fun whiteRingBetweenTwoColorsStaysWhite() {
+        // Chrome: the ring stays; a ring inside a single color does not.
+        val blue = 0xFF1A73E8.toInt()
+        val chrome = render { x, y -> if (disc(x, y, 34)) blue else if (disc(x, y, 44)) white else if (disc(x, y, 85)) red else white }
+        assertEquals(white, chrome.at(128, 128 - 40))
+        val single = render { x, y -> if (disc(x, y, 34)) red else if (disc(x, y, 44)) white else if (disc(x, y, 85)) red else white }
+        assertPlate(single.at(128, 128 - 40))
+    }
+
+    @Test
+    fun paleTileOnWhiteIsKept() {
+        // Google Translate: the light tile fades almost to white.
+        val out = render { x, y ->
+            if (x in 40..130 && y in 40..130) 0xFF2A66E8.toInt()
+            else if (x in 110..215 && y in 110..215) {
+                val t = ((x - 110) + (215 - y)) / 210f
+                (255 shl 24) or ((168 + 62 * t).toInt() shl 16) or ((199 + 40 * t).toInt() shl 8) or (250 + 4 * t).toInt()
+            } else white
+        }
+        assertEquals(Kind.LOGO_ON_DARK, out.kind)
+        for (p in listOf(120 to 205, 160 to 160, 205 to 120, 205 to 205)) assertTrue("$p", b(out.at(p.first, p.second)) > 200)
+    }
+
+    @Test
     fun outlinedSymbolOnAColorIsOnlyDimmed() {
         val out = render { x, y -> if (disc(x, y, 60)) white else if (disc(x, y, 72)) black else green }
         assertEquals(Kind.DIMMED, out.kind)
