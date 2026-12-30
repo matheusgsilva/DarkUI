@@ -32,8 +32,10 @@ class IosDarkRenderer(private val size: Int) {
 
     fun render(icon: IntArray): Output {
         val square = fullBleed(icon)
-        val split = separate(square) ?: return dim(square)
-        return recolor(split) ?: dim(square)
+        separate(square)?.let(::recolor)?.let { return it }
+        // A circle without a background of its own (Chrome) is the symbol itself.
+        if (isRound(icon)) separate(onWhite(icon))?.let(::recolor)?.let { return it }
+        return dim(square)
     }
 
     // --------------------------------------------------------------- iOS rules
@@ -142,19 +144,30 @@ class IosDarkRenderer(private val size: Int) {
     private fun fullBleed(icon: IntArray): IntArray {
         if (icon.all { alphaOf(it) == 255 }) return icon
         val box = bounds(icon, 160) ?: return IntArray(n) { WHITE }
-        val solid = icon.count { alphaOf(it) > 160 } / (box.w * box.h).toFloat()
-        val plate = solid > 0.74f && box.w / box.h.toFloat() in 0.86f..1.16f && box.w > size * 0.4f
+        val plate = fillRatio(icon, box) > 0.74f && box.w / box.h.toFloat() in 0.86f..1.16f && box.w > size * 0.4f
+        if (!plate) return onWhite(icon)
         val cx = (box.x0 + box.x1 + 1) / 2f
         val cy = (box.y0 + box.y1 + 1) / 2f
-        if (!plate) {
-            val k = max(box.w, box.h) / (size * SYMBOL_MAX)
-            val symbol = resample(icon, cx, cy, k, k)
-            return IntArray(n) { over(symbol[it], WHITE) }
-        }
         val scaled = resample(icon, cx, cy, box.w / size.toFloat(), box.h / size.toFloat())
         val outside = fill(scaled, erode(BooleanArray(n) { alphaOf(scaled[it]) > 245 }, 3))
         return IntArray(n) { if (alphaOf(scaled[it]) > 245) scaled[it] else over(scaled[it], outside[it]) }
     }
+
+    private fun onWhite(icon: IntArray): IntArray {
+        val box = bounds(icon, 160) ?: return IntArray(n) { WHITE }
+        val step = max(box.w, box.h) / (size * SYMBOL_MAX)
+        val symbol = resample(icon, (box.x0 + box.x1 + 1) / 2f, (box.y0 + box.y1 + 1) / 2f, step, step)
+        return IntArray(n) { over(symbol[it], WHITE) }
+    }
+
+    /** A circle fills 79% of its box; a rounded square fills more. */
+    private fun isRound(icon: IntArray): Boolean {
+        val box = bounds(icon, 160) ?: return false
+        return fillRatio(icon, box) < 0.84f
+    }
+
+    private fun fillRatio(icon: IntArray, box: Box) =
+        icon.count { alphaOf(it) > 160 } / (box.w * box.h).toFloat()
 
     /** Null when the icon has no clear background or no clear symbol. */
     private fun separate(px: IntArray): Split? {

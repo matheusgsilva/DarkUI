@@ -88,6 +88,24 @@ class IosDarkRendererTest {
     }
 
     @Test
+    fun roundMulticolorLogoIsTheSymbolItself() {
+        val blue = 0xFF1A73E8.toInt()
+        val yellow = 0xFFFBC116.toInt()
+        val out = render { x, y ->
+            when {
+                !disc(x, y, 120) -> 0
+                y < 90 -> red
+                x < 128 -> green
+                y < 180 -> yellow
+                else -> blue
+            }
+        }
+        assertEquals(Kind.SYMBOL_KEEPS_COLOR, out.kind)
+        assertPlate(out.at(128, 12))
+        assertEquals(red, out.at(128, 60))
+    }
+
+    @Test
     fun transparentBlackSymbolTurnsWhite() {
         val out = render { x, y -> if (disc(x, y, 110) && !disc(x, y, 60)) black else 0 }
         assertPlate(out.at(128, 128))
