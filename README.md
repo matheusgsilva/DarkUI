@@ -13,14 +13,15 @@ Same rules as the automatic dark icons of iOS 18 (`IosDarkRenderer`):
 |---|---|
 | White or black symbol on a color | The symbol takes that color |
 | Colored symbol on white or black | Keeps its colors |
-| Black symbol on white | Turns white |
+| Black symbol or text on white | Turns white |
 | No clear symbol, or a colored symbol on a color | The whole icon is dimmed |
 
 The background is always the system one, `#313131` to `#141414`.
 
-Two things differ from iOS: small symbols are enlarged, because Android draws them
+Three things differ from iOS: small symbols are enlarged, because Android draws them
 smaller than the iPhone does, and shaded symbols and curved gradients (Telegram,
-Instagram) are accepted, because on the iPhone those apps ship their own dark icon.
+Instagram) are accepted, because on the iPhone those apps ship their own dark icon; and dark parts of a
+colored logo on white (TikTok, PayPal) are lightened instead of dimming the icon.
 
 ## Icon-pack pipeline
 

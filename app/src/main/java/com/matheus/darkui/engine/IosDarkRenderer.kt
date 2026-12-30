@@ -67,11 +67,41 @@ class IosDarkRenderer(private val size: Int) {
             val color = readable(tone)
             return compose(IntArray(n) { color }, split.alpha, Kind.SYMBOL_KEEPS_COLOR)
         }
-        val contrast = symbol.map { contrast(split.color[it], PLATE_BOTTOM) }
-        val legible = contrast.count { it >= 3f } >= contrast.size * 0.40f &&
-            contrast.count { it < 1.8f } <= contrast.size * 0.08f &&
-            contrast.count { it < 1.2f } <= contrast.size * 0.02f
-        return if (legible) compose(split.color, split.alpha, Kind.SYMBOL_KEEPS_COLOR) else null
+        val color = if (isNearWhite(base)) lightenDarkParts(split) else split.color
+        return compose(color, split.alpha, Kind.SYMBOL_KEEPS_COLOR)
+    }
+
+    /**
+     * Dark parts that sat directly on white (calendar digits, a wordmark) would
+     * vanish on the plate, and so would a dark main shape (the TikTok note):
+     * gray ones turn white, colored ones get brighter. Small enclosed details
+     * (eyes) and a dark tile that holds other content stay.
+     */
+    private fun lightenDarkParts(split: Split): IntArray {
+        val out = split.color.copyOf()
+        val visible = BooleanArray(n) { split.alpha[it] > 0.02f }
+        val weak = BooleanArray(n) { visible[it] && contrast(split.color[it], PLATE_BOTTOM) < 2f }
+        val symbolArea = visible.count { it }
+        for (part in components(weak)) {
+            var plateEdges = 0
+            var symbolEdges = 0
+            for (i in part) eachNeighbor(i) { j ->
+                if (!visible[j]) plateEdges++ else if (!weak[j]) symbolEdges++
+            }
+            val edges = plateEdges + symbolEdges
+            val isMainShape = part.size > symbolArea * 0.35f
+            if (plateEdges < edges * 0.25f && !isMainShape) continue
+            if (symbolEdges > edges * 0.05f && isTile(part)) continue
+            for (i in part) out[i] = if (isDarkGray(out[i])) WHITE else readable(out[i])
+        }
+        return out
+    }
+
+    private fun isTile(part: IntArray): Boolean {
+        val rows = part.groupBy { it / size }
+        val spans = rows.values.sumOf { row -> row.max() - row.min() + 1 }
+        val width = part.maxOf { it % size } - part.minOf { it % size } + 1
+        return spans > width * rows.size * 0.75f
     }
 
     /** Raises brightness, then lowers saturation, until the color reads on the plate. */
@@ -96,18 +126,36 @@ class IosDarkRenderer(private val size: Int) {
 
     private val readableCache = HashMap<Int, Int>()
 
-    /** Compresses highlights to 0.925 and the average brightness towards 0.45. */
+    /**
+     * Highlights come down to 0.925 and the average brightness towards 0.45, by
+     * at most 35%. Midtones take most of it; white and black barely move.
+     */
     private fun dim(px: IntArray): Output {
         val light = FloatArray(n) { luma(px[it]) }
         val highlight = light.copyOf().also { it.sort() }[(n * 0.85f).toInt()]
-        val peak = if (highlight > 0.925f) 0.925f / highlight else 1f
-        val average = light.average().toFloat() * peak
-        val gain = if (average > 0.45f) max(0.65f, 0.45f / average) else 1f
-        return finish(IntArray(n) {
-            // Bright pixels take the full reduction, dark ones almost none.
-            val k = 1f - (1f - peak * gain) * light[it].coerceIn(0.35f, 1f).pow(0.25f)
+        val peak = min(1f, 0.925f / max(highlight, 0.01f))
+        val lowered = IntArray(n) {
+            val k = if (peak == 1f) 1f else 1f + (peak - 1f) * light[it].pow(1f / (1f - peak) - 1f)
             mix(BLACK, px[it], k)
+        }
+        val average = lowered.sumOf { luma(it).toDouble() }.toFloat() / n
+        if (average <= 0.45f) return finish(lowered, Kind.DIMMED)
+        val cube = average * average * average
+        val keep = ((0.45f - cube) / (average - cube)).coerceIn(0.65f, 1f)
+        return finish(IntArray(n) {
+            val l = luma(lowered[it])
+            scaleLightness(lowered[it], keep + (1f - keep) * l * l)
         }, Kind.DIMMED)
+    }
+
+    /** Scales CIE lightness, applied as a gain on linear light. */
+    private fun scaleLightness(c: Int, k: Float): Int {
+        val y = luminance(c)
+        if (y <= 0.0001f) return c
+        fun toLightness(v: Float) = if (v > 0.008856f) 116f * v.pow(1f / 3f) - 16f else 903.3f * v
+        fun toLight(v: Float) = if (v > 8f) ((v + 16f) / 116f).pow(3) else v / 903.3f
+        val gain = toLight(toLightness(y) * k) / y
+        return rgb(encode(LINEAR[red(c)] * gain), encode(LINEAR[green(c)] * gain), encode(LINEAR[blue(c)] * gain))
     }
 
     private fun compose(color: IntArray, alpha: FloatArray, kind: Kind): Output {
@@ -383,6 +431,27 @@ class IosDarkRenderer(private val size: Int) {
         if (i < n - size) body(i + size)
     }
 
+    private fun components(m: BooleanArray): List<IntArray> {
+        val seen = BooleanArray(n)
+        val queue = IntArray(n)
+        val out = ArrayList<IntArray>()
+        for (start in 0 until n) {
+            if (!m[start] || seen[start]) continue
+            var head = 0
+            var tail = 0
+            queue[tail++] = start
+            seen[start] = true
+            while (head < tail) eachNeighbor(queue[head++]) { j ->
+                if (m[j] && !seen[j]) {
+                    seen[j] = true
+                    queue[tail++] = j
+                }
+            }
+            out += queue.copyOf(tail)
+        }
+        return out
+    }
+
     private fun dilate(m: BooleanArray, r: Int) = spread(m, r, true)
 
     private fun erode(m: BooleanArray, r: Int, edgeIsOutside: Boolean = true) = spread(m, r, false, edgeIsOutside)
@@ -435,6 +504,9 @@ class IosDarkRenderer(private val size: Int) {
             green(a) + (green(b) - green(a)) * t,
             blue(a) + (blue(b) - blue(a)) * t
         )
+
+        fun encode(v: Float) =
+            255f * if (v <= 0.0031308f) v * 12.92f else 1.055f * v.pow(1f / 2.4f) - 0.055f
 
         fun over(top: Int, bottom: Int) = mix(bottom, top, alphaOf(top) / 255f)
 

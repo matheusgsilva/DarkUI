@@ -66,6 +66,43 @@ class IosDarkRendererTest {
     fun blackSymbolOnWhiteTurnsWhite() = assertEquals(white, icon(black, white).at(128, 128))
 
     @Test
+    fun blackTextNextToAColoredLogoTurnsWhite() {
+        val out = render { x, y ->
+            if (y < 70) red else if (x in 90..165 && y in 110..200) black else white
+        }
+        assertEquals(Kind.SYMBOL_KEEPS_COLOR, out.kind)
+        assertEquals(red, out.at(128, 30))
+        assertEquals(white, out.at(128, 150))
+        assertPlate(out.at(40, 150))
+    }
+
+    @Test
+    fun smallDarkDetailInsideALogoStaysDark() {
+        val out = render { x, y -> if (disc(x, y, 20)) black else if (disc(x, y, 80)) red else white }
+        assertEquals(black, out.at(128, 128))
+    }
+
+    @Test
+    fun blackTileHoldingALogoStaysBlack() {
+        val out = render { x, y ->
+            if (disc(x, y, 30)) red else if (x in 60..195 && y in 60..195) black else white
+        }
+        assertEquals(black, out.at(80, 80))
+        assertEquals(red, out.at(128, 128))
+    }
+
+    @Test
+    fun dimmingLowersMidtonesMoreThanWhite() {
+        // Stripes have no background surface, so the icon can only be dimmed.
+        val gray = 0xFF909090.toInt()
+        val out = render { x, y -> if ((x / 16 + y / 16) % 2 == 0) white else gray }
+        assertEquals(Kind.DIMMED, out.kind)
+        val whiteLeft = r(out.at(136, 136)) / 255f
+        val grayLeft = r(out.at(152, 136)) / 144f
+        assertTrue("white=$whiteLeft gray=$grayLeft", whiteLeft > 0.8f && grayLeft < whiteLeft)
+    }
+
+    @Test
     fun coloredSymbolOnColorIsOnlyDimmed() {
         val out = icon(red, green)
         assertEquals(Kind.DIMMED, out.kind)

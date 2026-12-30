@@ -12,7 +12,7 @@ import com.matheus.darkui.util.BitmapUtils
 class DarkIconEngine(private val outputSize: Int = 256) {
     companion object {
         /** Part of the cache key: bump it whenever the rendering changes. */
-        const val ENGINE_VERSION = 28
+        const val ENGINE_VERSION = 29
 
         /** Larger than the output, so enlarged symbols stay sharp. */
         private const val WORK_SIZE = 384
