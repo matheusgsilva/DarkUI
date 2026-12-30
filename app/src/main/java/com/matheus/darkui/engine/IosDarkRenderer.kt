@@ -2,6 +2,7 @@ package com.matheus.darkui.engine
 
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -105,6 +106,7 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         // A darker shape smaller than the symbol belongs to the drawing (the
         // beam of AlfredCamera); a disc or long shadow behind it does not.
         val shade = BooleanArray(n) { alpha[it] > 0.5f && isShadow(split.color[it], split.base[it]) }
+        if (fromWhite) discBehind(split, color)?.let { return it }
         val shadeCore = erode(shade, size / 64)
         val detail = BooleanArray(n)
         for (part in components(shade)) {
@@ -479,6 +481,42 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         fun toLight(v: Float) = if (v > 8f) ((v + 16f) / 116f).pow(3) else v / 903.3f
         val gain = toLight(toLightness(y) * k) / y
         return rgb(encode(LINEAR[red(c)] * gain), encode(LINEAR[green(c)] * gain), encode(LINEAR[blue(c)] * gain))
+    }
+
+    /** A disc that holds the white symbol (Contacts) stays, in the background color. */
+    private fun discBehind(split: Split, background: IntArray): Output? {
+        val darker = BooleanArray(n) {
+            val c = split.color[it]
+            val base = split.base[it]
+            val turn = abs(hue(c) - hue(base))
+            split.alpha[it] > 0.5f && isColorful(c) && isColorful(base) &&
+                luma(c) < luma(base) * 0.95f && min(turn, 6f - turn) < 0.35f
+        }
+        val ring = components(darker).maxByOrNull { it.size } ?: return null
+        val x0 = ring.minOf { it % size }
+        val x1 = ring.maxOf { it % size }
+        val y0 = ring.minOf { it / size }
+        val y1 = ring.maxOf { it / size }
+        val radius = (x1 - x0 + y1 - y0 + 2) / 4f
+        if (abs((x1 - x0) - (y1 - y0)) > size * 0.03f || radius !in size * 0.22f..size * 0.46f) return null
+        val away = FloatArray(n) {
+            hypot(it % size - (x0 + x1) / 2f, it / size - (y0 + y1) / 2f) - radius
+        }
+        val white = (0 until n).filter { isWhitish(split, it) && luma(split.color[it]) > 0.8f }
+        val isHeld = white.isNotEmpty() && white.count { away[it] < -size / 64f } > white.size * 0.93f
+        val inside = (0 until n).filter { away[it] < -size / 96f }
+        val isFull = inside.count { split.alpha[it] > 0.5f } > inside.size * 0.97f
+        if (!isHeld || !isFull || ring.count { away[it] > size / 96f } > ring.size * 0.02f) return null
+
+        val tone = luma(mean(ring.filter { away[it] < -size / 48f }.map { split.color[it] }))
+        val alpha = FloatArray(n) { (0.5f - away[it]).coerceIn(0f, 1f) }
+        val color = IntArray(n) {
+            val c = mix(split.base[it], split.color[it], split.alpha[it])
+            // Near the edge the old background would shine through.
+            val whiteness = if (away[it] > -size / 48f) 0f else ((luma(c) - tone) / (1f - tone)).coerceIn(0f, 1f)
+            mix(background[it], WHITE, whiteness)
+        }
+        return compose(color, alpha, Kind.LOGO_ON_DARK)
     }
 
     private fun compose(color: IntArray, alpha: FloatArray, kind: Kind): Output {

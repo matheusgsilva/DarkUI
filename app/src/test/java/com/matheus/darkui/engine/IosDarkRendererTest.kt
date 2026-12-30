@@ -177,13 +177,14 @@ class IosDarkRendererTest {
     }
 
     @Test
-    fun samsungContactsDropsTheDarkerDiscBehindThePerson() {
+    fun samsungContactsKeepsTheDiscAroundThePerson() {
         val out = render { x, y ->
             if (disc(x, y, 45)) white else if (disc(x, y, 98)) 0xFFD42222.toInt() else 0xFFFF4848.toInt()
         }
-        assertEquals(Kind.SYMBOL_TAKES_BACKGROUND, out.kind)
-        assertPlate(out.at(128, 40))
-        assertTrue(r(out.at(128, 128)) > 200 && g(out.at(128, 128)) < 120)
+        assertEquals(Kind.LOGO_ON_DARK, out.kind)
+        assertPlate(out.at(128, 18))
+        assertTrue(r(out.at(128, 45)) > 230 && g(out.at(128, 45)) in 40..90)
+        assertEquals(white, out.at(128, 128))
     }
 
     // Found on a real Galaxy.
