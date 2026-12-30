@@ -8,7 +8,10 @@ import org.junit.Test
 /** Runs on the plain JVM: the renderer has no Android types. */
 class IosDarkRendererTest {
     private val s = 256
-    private val renderer = IosDarkRenderer(s)
+    /** Stand-in for the shape of the phone: a circle. */
+    private fun outside(x: Int, y: Int) = (x - 128) * (x - 128) + (y - 128) * (y - 128) > 128 * 128
+
+    private val renderer = IosDarkRenderer(s, IntArray(s * s) { i -> if (outside(i % s, i / s)) 0 else 255 })
 
     private val white = 0xFFFFFFFF.toInt()
     private val black = 0xFF111111.toInt()
@@ -53,20 +56,63 @@ class IosDarkRendererTest {
     }
 
     @Test
-    fun coloredSymbolOnWhiteOrBlackKeepsItsColor() {
-        for (base in listOf(white, black)) {
-            val out = icon(red, base)
-            assertEquals(Kind.SYMBOL_KEEPS_COLOR, out.kind)
-            assertEquals(red, out.at(128, 128))
-            assertPlate(out.at(128, 20))
-        }
-    }
-
-    @Test
     fun darkColoredSymbolOnWhiteGetsBrighter() {
         val purple = 0xFF5A3E85.toInt()
         val c = icon(purple, white).at(128, 128)
         assertTrue(r(c) > r(purple) + 30 && b(c) > b(purple) + 30 && b(c) > g(c) + 50)
+    }
+
+    @Test
+    fun outlineIsAlwaysTheShapeOfThePhone() {
+        val icons = listOf(icon(white, green), icon(red, white), icon(white, black), icon(red, green))
+        assertEquals(4, icons.map { it.kind }.toSet().size)
+        for (out in icons) for (i in out.pixels.indices) {
+            assertEquals(if (outside(i % s, i / s)) 0 else 255, out.pixels[i] ushr 24)
+        }
+    }
+
+    @Test
+    fun darkIconDoesNotChange() {
+        // Steam: white symbol on a dark blue gradient.
+        val steam = { x: Int, y: Int ->
+            if (disc(x, y, 70)) white else (255 shl 24) or (16 shl 16) or ((26 + y / 4) shl 8) or (60 + y / 4)
+        }
+        val out = render(steam)
+        assertEquals(Kind.UNCHANGED, out.kind)
+        for (y in 60..190 step 10) for (x in 60..190 step 10) assertEquals(steam(x, y), out.at(x, y))
+    }
+
+    @Test
+    fun coloredLogoOnWhiteKeepsItsColorAndInnerWhite() {
+        val out = render { x, y -> if (disc(x, y, 25)) white else if (disc(x, y, 80)) red else white }
+        assertEquals(Kind.LOGO_ON_DARK, out.kind)
+        assertEquals(white, out.at(128, 128))
+        assertEquals(red, out.at(128, 180))
+        assertPlate(out.at(128, 20))
+    }
+
+    @Test
+    fun whiteDrawingThatReachesTheEdgeOfADiscStaysWhite() {
+        val out = render { x, y ->
+            if (disc(x, y, 30) || (x < 128 && y in 122..134)) white else if (disc(x, y, 88)) red else white
+        }
+        assertEquals(white, out.at(80, 128))
+        assertPlate(out.at(20, 128))
+    }
+
+    @Test
+    fun openShapeOnWhiteIsNotFilled() {
+        // A "U": the space between the legs is background.
+        val out = render { x, y ->
+            if (x in 60..195 && y in 60..195 && !(x in 95..160 && y < 160)) red else white
+        }
+        assertPlate(out.at(128, 100))
+    }
+
+    @Test
+    fun outlinedSymbolOnAColorIsOnlyDimmed() {
+        val out = render { x, y -> if (disc(x, y, 60)) white else if (disc(x, y, 72)) black else green }
+        assertEquals(Kind.DIMMED, out.kind)
     }
 
     @Test
@@ -77,7 +123,7 @@ class IosDarkRendererTest {
         val out = render { x, y ->
             if (y < 70) red else if (x in 90..165 && y in 110..200) black else white
         }
-        assertEquals(Kind.SYMBOL_KEEPS_COLOR, out.kind)
+        assertEquals(Kind.LOGO_ON_DARK, out.kind)
         assertEquals(red, out.at(128, 30))
         assertEquals(white, out.at(128, 150))
         assertPlate(out.at(40, 150))
@@ -87,16 +133,6 @@ class IosDarkRendererTest {
     fun smallDarkDetailInsideALogoStaysDark() {
         val out = render { x, y -> if (disc(x, y, 20)) black else if (disc(x, y, 80)) red else white }
         assertEquals(black, out.at(128, 128))
-    }
-
-    @Test
-    fun badgeInAnotherColorSurvives() {
-        val blue = 0xFF1A73E8.toInt()
-        val out = render { x, y ->
-            if (disc(x - 70, y + 70, 18)) red else if (disc(x, y, 75)) white else blue
-        }
-        assertEquals(Kind.SYMBOL_TAKES_BACKGROUND, out.kind)
-        assertTrue(out.pixels.any { it == red })
     }
 
     @Test
@@ -154,7 +190,7 @@ class IosDarkRendererTest {
                 else -> blue
             }
         }
-        assertEquals(Kind.SYMBOL_KEEPS_COLOR, out.kind)
+        assertEquals(Kind.LOGO_ON_DARK, out.kind)
         assertPlate(out.at(128, 12))
         assertEquals(red, out.at(128, 60))
     }

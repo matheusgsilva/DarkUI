@@ -7,21 +7,18 @@ applied to One UI Home.
 
 ## Dark rendering
 
-Same rules as the automatic dark icons of iOS 18 (`IosDarkRenderer`):
+Based on the automatic dark icons of iOS 18 (`IosDarkRenderer`):
 
 | Icon | Result |
 |---|---|
-| White or black symbol on a color | The symbol takes that color |
-| Colored symbol on white or black | Keeps its colors |
-| Black symbol or text on white | Turns white |
-| No clear symbol, or a colored symbol on a color | The whole icon is dimmed |
+| Already dark (Netflix, Uber, X) | Not changed |
+| Plain white or black symbol on a color | The symbol takes that color |
+| Logo on white | Keeps its colors and its inner white; black turns white |
+| Anything else (mascots, photos, outlined symbols on a color) | Only dimmed |
 
-The background is always the system one, `#313131` to `#141414`.
-
-Three things differ from iOS: small symbols are enlarged, because Android draws them
-smaller than the iPhone does, and shaded symbols and curved gradients (Telegram,
-Instagram) are accepted, because on the iPhone those apps ship their own dark icon; and dark parts of a
-colored logo on white (TikTok, PayPal) are lightened instead of dimming the icon.
+The new background is the iOS one, `#313131` to `#141414`. The outline is always the
+icon shape of the phone, so on a Galaxy it is the One UI one. Small symbols are
+enlarged, because Android draws them smaller than the iPhone does.
 
 ## Icon-pack pipeline
 

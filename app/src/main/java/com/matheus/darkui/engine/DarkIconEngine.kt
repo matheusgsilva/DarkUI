@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import com.matheus.darkui.model.SmartIconResult
 import com.matheus.darkui.util.BitmapUtils
@@ -12,13 +13,13 @@ import com.matheus.darkui.util.BitmapUtils
 class DarkIconEngine(private val outputSize: Int = 256) {
     companion object {
         /** Part of the cache key: bump it whenever the rendering changes. */
-        const val ENGINE_VERSION = 29
+        const val ENGINE_VERSION = 30
 
         /** Larger than the output, so enlarged symbols stay sharp. */
         private const val WORK_SIZE = 384
     }
 
-    private val renderer = IosDarkRenderer(WORK_SIZE)
+    private val renderer = IosDarkRenderer(WORK_SIZE, systemShape())
 
     fun generate(drawable: Drawable): SmartIconResult {
         val source = IntArray(WORK_SIZE * WORK_SIZE)
@@ -31,11 +32,22 @@ class DarkIconEngine(private val outputSize: Int = 256) {
         return when (output.kind) {
             IosDarkRenderer.Kind.SYMBOL_TAKES_BACKGROUND ->
                 SmartIconResult(bitmap, "iOS • símbolo na cor do fundo")
-            IosDarkRenderer.Kind.SYMBOL_KEEPS_COLOR ->
+            IosDarkRenderer.Kind.LOGO_ON_DARK ->
                 SmartIconResult(bitmap, "iOS • fundo escuro")
+            IosDarkRenderer.Kind.UNCHANGED ->
+                SmartIconResult(bitmap, "iOS • já era escuro")
             IosDarkRenderer.Kind.DIMMED ->
                 SmartIconResult(bitmap, "iOS • só escurecido")
         }
+    }
+
+    /** Alpha of the icon shape of this phone (the One UI squircle on a Galaxy). */
+    private fun systemShape(): IntArray {
+        val icon = AdaptiveIconDrawable(ColorDrawable(Color.BLACK), ColorDrawable(Color.BLACK))
+        val pixels = IntArray(WORK_SIZE * WORK_SIZE)
+        BitmapUtils.drawableToBitmap(icon, WORK_SIZE)
+            .getPixels(pixels, 0, WORK_SIZE, 0, 0, WORK_SIZE, WORK_SIZE)
+        return IntArray(pixels.size) { Color.alpha(pixels[it]) }
     }
 
     /** Adaptive icons as the full square under the launcher mask, like an iOS icon. */
