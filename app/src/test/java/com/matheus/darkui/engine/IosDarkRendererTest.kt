@@ -159,6 +159,37 @@ class IosDarkRendererTest {
         assertTrue(r(out.at(128, 128)) > 200 && g(out.at(128, 128)) < 120)
     }
 
+    // Found on a real Galaxy.
+
+    @Test
+    fun bookThatFillsTheIconIsOnlyDimmed() {
+        val out = render { x, y -> if (y in 190..249 && x > 12 || (y in 80..110 && x in 60..190)) white else 0xFFC23A3A.toInt() }
+        assertEquals(Kind.DIMMED, out.kind)
+    }
+
+    @Test
+    fun whitePartsOfATransparentLogoStayWhite() {
+        val blue = 0xFF1A93CF.toInt()
+        val out = render { x, y ->
+            val d = Math.abs(x - 128) + Math.abs(y - 128)
+            if (d > 120) 0 else if (d > 100 || Math.abs(x - y) < 12) white else blue
+        }
+        assertEquals(Kind.LOGO_ON_DARK, out.kind)
+        assertEquals(white, out.at(128, 128))
+        assertTrue(out.pixels.any { it == blue })
+    }
+
+    @Test
+    fun darkCalculatorButtonIsVisibleOnThePlate() {
+        val button = 0xFF3F4044.toInt()
+        val out = render { x, y ->
+            if (x in 70..90 && y in 124..132) white
+            else if ((x - 80) * (x - 80) + (y - 128) * (y - 128) < 1600) button
+            else if (x in 150..210 && y in 60..196) green else gray
+        }
+        assertTrue(r(out.at(60, 110)) > 90)
+    }
+
     @Test
     fun outlinedSymbolOnAColorIsOnlyDimmed() {
         val out = render { x, y -> if (disc(x, y, 60)) white else if (disc(x, y, 72)) black else green }

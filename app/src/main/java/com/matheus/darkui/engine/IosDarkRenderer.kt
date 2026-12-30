@@ -30,13 +30,14 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
     private val n = size * size
 
     fun render(icon: IntArray): Output {
+        if (icon.any { alphaOf(it) < 255 } && !isPlate(icon)) {
+            // The transparency already separates the logo, white parts included.
+            recolor(loose(icon), icon)?.let { return it }
+        }
         val square = fullBleed(icon)
         separate(square)?.let { recolor(it, square) }?.let { return it }
         // A circle without a background of its own (Chrome) is the symbol itself.
-        if (isRound(icon)) {
-            val loose = onWhite(icon)
-            separate(loose)?.let { recolor(it, loose) }?.let { return it }
-        }
+        if (isRound(icon)) recolor(loose(icon), square)?.let { return it }
         if (isDark(mean(square.asList()))) return finish(square, Kind.UNCHANGED)
         return dim(square)
     }
@@ -48,7 +49,24 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         if (isDark(base)) return finish(square, Kind.UNCHANGED)
         val symbol = (0 until n).filter { split.alpha[it] > 0.95f }
         if (symbol.isEmpty()) return null
+        // Something that fills a corner is part of a scene (a book, a photo).
+        if (!isNearWhite(base) && fillsCorner(symbol)) return null
         return if (isLightNeutral(base)) logoOnDark(split, symbol) else takeBackground(split, symbol)
+    }
+
+    private fun fillsCorner(symbol: List<Int>): Boolean {
+        val near = size / 16
+        // Enough of it along two sides; a bevel or a few stray pixels are not.
+        val enough = size * near * 0.15f
+        val side = max(
+            symbol.count { it % size < near },
+            symbol.count { it % size >= size - near }
+        )
+        val end = max(
+            symbol.count { it / size < near },
+            symbol.count { it / size >= size - near }
+        )
+        return side >= enough && end >= enough
     }
 
     /**
@@ -222,7 +240,13 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
             val edges = plateEdges + symbolEdges
             val isMainShape = part.size > symbolArea * 0.35f
             if (plateEdges < edges * 0.25f && !isMainShape) continue
-            if (symbolEdges > edges * 0.05f && isTile(part)) continue
+            if (symbolEdges > edges * 0.05f && isTile(part)) {
+                // A small dark button (Calculator) would melt into the plate.
+                if (part.size < n * 0.2f && plateEdges > edges * 0.5f) for (i in part) {
+                    if (isDarkGray(out[i])) out[i] = mix(out[i], WHITE, 0.25f)
+                }
+                continue
+            }
             // Already readable: it lies on white (the hands of the Clock).
             val shape = BooleanArray(n).also { m -> part.forEach { m[it] = true } }
             val ring = dilate(shape, size / 64).let { near -> (0 until n).filter { near[it] && !shape[it] } }
@@ -327,8 +351,6 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
     private fun fullBleed(icon: IntArray): IntArray {
         if (icon.all { alphaOf(it) == 255 }) return icon
         val box = bounds(icon, 160) ?: return IntArray(n) { WHITE }
-        val plate = fillRatio(icon, box) > 0.74f && box.w / box.h.toFloat() in 0.86f..1.16f && box.w > size * 0.4f
-        if (!plate) return onWhite(icon)
         val cx = (box.x0 + box.x1 + 1) / 2f
         val cy = (box.y0 + box.y1 + 1) / 2f
         val scaled = resample(icon, cx, cy, box.w / size.toFloat(), box.h / size.toFloat())
@@ -338,11 +360,18 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         return IntArray(n) { if (body[it]) scaled[it] else outside[it] }
     }
 
-    private fun onWhite(icon: IntArray): IntArray {
-        val box = bounds(icon, 160) ?: return IntArray(n) { WHITE }
+    private fun isPlate(icon: IntArray): Boolean {
+        val box = bounds(icon, 160) ?: return false
+        return fillRatio(icon, box) > 0.74f && box.w / box.h.toFloat() in 0.86f..1.16f && box.w > size * 0.4f
+    }
+
+    /** A free-standing logo, as if it were drawn on white. */
+    private fun loose(icon: IntArray): Split {
+        val white = IntArray(n) { WHITE }
+        val box = bounds(icon, 160) ?: return Split(white, FloatArray(n), white)
         val step = max(box.w, box.h) / (size * SYMBOL_MAX)
-        val symbol = resample(icon, (box.x0 + box.x1 + 1) / 2f, (box.y0 + box.y1 + 1) / 2f, step, step)
-        return IntArray(n) { over(symbol[it], WHITE) }
+        val logo = resample(icon, (box.x0 + box.x1 + 1) / 2f, (box.y0 + box.y1 + 1) / 2f, step, step)
+        return Split(logo, FloatArray(n) { alphaOf(logo[it]) / 255f }, white)
     }
 
     /** A circle fills 79% of its box; a rounded square fills more. */
