@@ -24,7 +24,7 @@ class PackInstaller(private val context: Context) {
 
         fun describe(status: Int, detail: String?): String {
             val reason = when (status) {
-                PackageInstaller.STATUS_SUCCESS -> return "Pack instalado! Agora abra o Theme Park."
+                PackageInstaller.STATUS_SUCCESS -> return "Pack instalado! Agora abra o Theme Park e aplique."
                 PackageInstaller.STATUS_FAILURE_ABORTED ->
                     "Instalação cancelada ou bloqueada pelo Android."
                 PackageInstaller.STATUS_FAILURE_BLOCKED ->
@@ -94,6 +94,11 @@ class PackInstaller(private val context: Context) {
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(GENERATED_PACK)
         params.setSize(apk.length())
+        // Updates of a pack that DarkUI installed go through without a question,
+        // when Android allows it; otherwise it asks as usual.
+        if (Build.VERSION.SDK_INT >= 31) {
+            params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+        }
         val id = installer.createSession(params)
         currentSession = id
 

@@ -2,6 +2,7 @@ package com.matheus.darkui.ui
 
 import android.app.Application
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -12,6 +13,8 @@ import com.matheus.darkui.export.IconExporter
 import com.matheus.darkui.model.AppIconItem
 import com.matheus.darkui.model.SmartIconResult
 import com.matheus.darkui.pack.GeneratedPackBuilder
+import com.matheus.darkui.pack.NewApps
+import com.matheus.darkui.pack.NewAppsJob
 import com.matheus.darkui.pack.PackInstaller
 import com.matheus.darkui.pack.ThemeParkLauncher
 import kotlinx.coroutines.Dispatchers
@@ -47,11 +50,15 @@ class DarkUiViewModel(application: Application) : AndroidViewModel(application) 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
+    private val newApps = NewApps(appContext)
     private var waitingForPermission = false
+    private var buildAfterScan = false
+    private var scannedPackages: Set<String>? = null
 
     init {
         installer.listen { status, detail ->
             refreshExternalState()
+            if (status == PackageInstaller.STATUS_SUCCESS) newApps.dismiss()
             _state.update { it.copy(status = PackInstaller.describe(status, detail)) }
         }
         refreshExternalState()
@@ -72,11 +79,13 @@ class DarkUiViewModel(application: Application) : AndroidViewModel(application) 
 
             val scanResult = runCatching {
                 withContext(Dispatchers.IO) {
+                    scannedPackages = scanner.launcherPackages()
                     scanner.scan().map { AppIconItem(it) }
                 }
             }
 
             val apps = scanResult.getOrElse { error ->
+                buildAfterScan = false
                 _state.update {
                     it.copy(
                         busy = false,
@@ -94,6 +103,7 @@ class DarkUiViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
             generateAll(force = false)
+            buildIfRequested()
         }
     }
 
@@ -194,7 +204,7 @@ class DarkUiViewModel(application: Application) : AndroidViewModel(application) 
 
         viewModelScope.launch {
             // Set before the answer from Android can arrive, so it is not overwritten.
-            _state.update { it.copy(busy = true, status = "Confirme a instalação do DarkUI Generated.") }
+            _state.update { it.copy(busy = true, status = "Instalando o pack… Confirme se o Android perguntar.") }
             val error = runCatching {
                 withContext(Dispatchers.IO) { installer.install(apk) }
             }.exceptionOrNull()
@@ -217,7 +227,25 @@ class DarkUiViewModel(application: Application) : AndroidViewModel(application) 
         if (waitingForPermission && installer.canInstallPackages()) {
             waitingForPermission = false
             installBuiltPack()
+            return
         }
+        if (_state.value.generatedPackInstalled) NewAppsJob.schedule(appContext)
+        scanIfAppsChanged()
+    }
+
+    private fun scanIfAppsChanged() {
+        viewModelScope.launch {
+            val now = withContext(Dispatchers.IO) {
+                runCatching { scanner.launcherPackages() }.getOrNull()
+            } ?: return@launch
+            if (scannedPackages != null && now != scannedPackages) scanApps()
+        }
+    }
+
+    /** From the notification about new apps: scan, make the icons and install. */
+    fun updatePack() {
+        buildAfterScan = true
+        scanApps()
     }
 
     override fun onCleared() {
@@ -310,18 +338,29 @@ class DarkUiViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         val generatedCount = output.count { it.generated != null }
+        val missing = withContext(Dispatchers.IO) {
+            runCatching { newApps.missing().size }.getOrDefault(0)
+        }
         _state.update {
             it.copy(
                 apps = output,
                 busy = false,
                 progress = 1f,
-                status = if (failures == 0) {
+                status = if (missing > 0) {
+                    "Apps novos fora do pack: $missing. Toque em “Gerar e instalar”."
+                } else if (failures == 0) {
                     "$generatedCount ícones Dark prontos."
                 } else {
                     "$generatedCount ícones Dark prontos; $failures falharam."
                 }
             )
         }
+    }
+
+    private fun buildIfRequested() {
+        if (!buildAfterScan) return
+        buildAfterScan = false
+        buildPack()
     }
 
     private fun generateItem(item: AppIconItem, force: Boolean): SmartIconResult {

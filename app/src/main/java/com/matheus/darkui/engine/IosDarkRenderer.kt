@@ -9,18 +9,17 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * Dark icons with three rules:
+ * Dark icons with two rules:
  *
- * - an icon that is already dark does not change;
  * - a white background turns dark: the logo keeps its colors, black turns white;
- * - any other icon fills its shape and is only darkened, as a whole.
+ * - any other icon, dark ones included, is only darkened, as a whole.
  *
  * The outline is never decided here: [shape] is the alpha of the icon shape of
  * the phone. Plain ARGB arrays, no Android types, so tests run this very code.
  */
 class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
 
-    enum class Kind { UNCHANGED, LOGO_ON_DARK, DIMMED }
+    enum class Kind { LOGO_ON_DARK, DIMMED }
 
     class Output(val pixels: IntArray, val kind: Kind)
 
@@ -41,7 +40,6 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
             split.base.sumOf { distance(it, tone).toDouble() } / n < 50
         }
         if (!hasBackground && isRound(icon)) recolor(loose(icon), square)?.let { return it }
-        if (isDark(mean(square.asList()))) return finish(square, Kind.UNCHANGED)
         return dim(square)
     }
 
@@ -49,7 +47,7 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
 
     private fun recolor(split: Split, square: IntArray): Output? {
         val base = mean(split.base.asList())
-        if (isDark(base)) return finish(square, Kind.UNCHANGED)
+        if (isDark(base)) return dim(square)
         if (!isLightNeutral(base)) return null
         val symbol = (0 until n).filter { split.alpha[it] > 0.95f }
         if (symbol.isEmpty()) return null

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.util.DisplayMetrics
@@ -15,7 +16,11 @@ import java.text.Collator
 class AppScanner(private val context: Context) {
     private val pm = context.packageManager
 
-    fun scan(): List<InstalledApp> {
+    /** Names only: cheap enough to look for new apps. */
+    fun launcherPackages(): Set<String> =
+        launcherActivities().map { it.activityInfo.packageName }.toSet()
+
+    private fun launcherActivities(): List<ResolveInfo> {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val resolved = if (Build.VERSION.SDK_INT >= 33) {
             pm.queryIntentActivities(
@@ -26,13 +31,15 @@ class AppScanner(private val context: Context) {
             @Suppress("DEPRECATION")
             pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
         }
+        return resolved.filter {
+            it.activityInfo.packageName != context.packageName &&
+                it.activityInfo.packageName != "com.matheus.darkui.generatedpack"
+        }
+    }
 
+    fun scan(): List<InstalledApp> {
         val collator = Collator.getInstance()
-        return resolved
-            .filter {
-                it.activityInfo.packageName != context.packageName &&
-                    it.activityInfo.packageName != "com.matheus.darkui.generatedpack"
-            }
+        return launcherActivities()
             .groupBy { it.activityInfo.packageName }
             .mapNotNull { (packageName, activities) ->
                 runCatching {

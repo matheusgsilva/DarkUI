@@ -7,13 +7,12 @@ applied to One UI Home.
 
 ## Dark rendering
 
-Three rules (`IosDarkRenderer`):
+Two rules (`IosDarkRenderer`):
 
 | Icon | Result |
 |---|---|
-| Already dark (Netflix, Uber, X) | Not changed |
 | White or light gray background (Chrome, Gmail, Samsung Camera) | The background turns dark; the logo keeps its colors, black turns white |
-| Any other icon, which fills its shape (WhatsApp, Bible, games) | Only darkened, as a whole |
+| Any other icon (WhatsApp, Bible, games), already dark ones included (Netflix, Steam) | Only darkened, as a whole |
 
 The new background is close to the iOS one, `#2E2E2E` to `#222222` (iOS ends darker, and
 the icon would melt into a black wallpaper). The outline is always the
@@ -70,5 +69,5 @@ GitHub Actions performs all of the following:
 6. Icons → Create new → Iconpack → Third party icon packs → **DarkUI Generated**.
 7. Save/apply the Theme Park icon theme.
 
-When apps are installed or updated later, open DarkUI and tap **Atualizar** to rebuild
-the pack.
+About once an hour DarkUI looks for apps that are not in the installed pack and shows a
+notification. Tapping it rebuilds and updates the pack; then apply it again in Theme Park.

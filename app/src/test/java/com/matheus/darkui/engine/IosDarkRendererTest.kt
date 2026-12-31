@@ -95,7 +95,7 @@ class IosDarkRendererTest {
     @Test
     fun outlineIsAlwaysTheShapeOfThePhone() {
         val icons = listOf(icon(white, green), icon(red, white), icon(white, black))
-        assertEquals(3, icons.map { it.kind }.toSet().size)
+        assertEquals(Kind.entries.toSet(), icons.map { it.kind }.toSet())
         for (out in icons) for (i in out.pixels.indices) {
             assertEquals(if (outside(i % s, i / s)) 0 else 255, out.pixels[i] ushr 24)
         }
@@ -104,21 +104,23 @@ class IosDarkRendererTest {
     @Test
     fun blackIconOnlyGetsAFaintEdge() {
         val out = render { x, y -> if (disc(x, y, 50)) white else black }
-        assertEquals(Kind.UNCHANGED, out.kind)
-        assertEquals(black, out.at(128, 30))
+        assertEquals(Kind.DIMMED, out.kind)
+        assertTrue(r(out.at(128, 30)) <= r(black))
         val row = (0 until 128).map { out.at(it, 128) }.first { it ushr 24 == 255 }
         assertTrue(Integer.toHexString(row), r(row) in 30..60)
     }
 
     @Test
-    fun darkIconDoesNotChange() {
+    fun darkIconIsDarkenedTooAndItsSymbolStaysBright() {
         // Steam: white symbol on a dark blue gradient.
         val steam = { x: Int, y: Int ->
             if (disc(x, y, 70)) white else (255 shl 24) or (16 shl 16) or ((26 + y / 4) shl 8) or (60 + y / 4)
         }
         val out = render(steam)
-        assertEquals(Kind.UNCHANGED, out.kind)
-        for (y in 60..190 step 10) for (x in 60..190 step 10) assertEquals(steam(x, y), out.at(x, y))
+        assertEquals(Kind.DIMMED, out.kind)
+        assertTrue(r(out.at(128, 128)) > 220)
+        val before = steam(128, 230) and 255
+        assertTrue((out.at(128, 230) and 255) in before * 65 / 100..before * 80 / 100)
     }
 
     @Test
