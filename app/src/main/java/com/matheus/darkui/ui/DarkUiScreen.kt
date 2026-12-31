@@ -60,7 +60,7 @@ fun DarkUiScreen(viewModel: DarkUiViewModel) {
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.refreshExternalState()
+                viewModel.onResume()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -295,6 +295,16 @@ private fun PackActions(
             Spacer(Modifier.size(8.dp))
             Text("Gerar e instalar ícones Dark")
         }
+
+        // The result shows here too: the summary at the top is far off screen.
+        if (state.busy) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+        Text(
+            state.status,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium
+        )
 
         if (state.builtApk != null) {
             OutlinedButton(

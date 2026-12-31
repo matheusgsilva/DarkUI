@@ -47,7 +47,13 @@ class DarkUiViewModel(application: Application) : AndroidViewModel(application) 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
+    private var waitingForPermission = false
+
     init {
+        installer.listen { status, detail ->
+            refreshExternalState()
+            _state.update { it.copy(status = PackInstaller.describe(status, detail)) }
+        }
         refreshExternalState()
         scanApps()
     }
@@ -172,9 +178,11 @@ class DarkUiViewModel(application: Application) : AndroidViewModel(application) 
 
     fun installBuiltPack() {
         val apk = _state.value.builtApk ?: return
+        if (_state.value.busy) return
         refreshExternalState()
 
         if (!installer.canInstallPackages()) {
+            waitingForPermission = true
             _state.update {
                 it.copy(
                     status = "Autorize ‘Instalar apps desconhecidos’ para o DarkUI e volte aqui."
@@ -184,10 +192,36 @@ class DarkUiViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
 
-        getApplication<Application>().startActivity(installer.installIntent(apk))
-        _state.update {
-            it.copy(status = "Confirme a instalação/atualização de DarkUI Generated.")
+        viewModelScope.launch {
+            // Set before the answer from Android can arrive, so it is not overwritten.
+            _state.update { it.copy(busy = true, status = "Confirme a instalação do DarkUI Generated.") }
+            val error = runCatching {
+                withContext(Dispatchers.IO) { installer.install(apk) }
+            }.exceptionOrNull()
+            _state.update {
+                it.copy(
+                    busy = false,
+                    status = if (error == null) {
+                        it.status
+                    } else {
+                        "Falha ao instalar: ${error.message ?: error.javaClass.simpleName}"
+                    }
+                )
+            }
         }
+    }
+
+    /** Back from another screen: the permission may have been granted there. */
+    fun onResume() {
+        refreshExternalState()
+        if (waitingForPermission && installer.canInstallPackages()) {
+            waitingForPermission = false
+            installBuiltPack()
+        }
+    }
+
+    override fun onCleared() {
+        installer.close()
     }
 
     fun openThemePark() {
