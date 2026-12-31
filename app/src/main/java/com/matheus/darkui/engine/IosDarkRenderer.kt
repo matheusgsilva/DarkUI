@@ -11,7 +11,7 @@ import kotlin.math.sqrt
 /**
  * Dark icons with two rules:
  *
- * - a white background turns dark: the logo keeps its colors, black turns white;
+ * - a white background turns dark, black turns white, and the logo is darkened;
  * - any other icon, dark ones included, is only darkened, as a whole.
  *
  * The outline is never decided here: [shape] is the alpha of the icon shape of
@@ -371,18 +371,26 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
      * most of the icon is pale (a photo), white comes down with the rest.
      */
     private fun dim(px: IntArray): Output {
-        fun paleness(c: Int) = min(red(c), min(green(c), blue(c))) / 255f
         val pale = (0 until n).count { paleness(px[it]) > 0.5f } / n.toFloat()
-        val white = 0.92f - 0.27f * ((pale - 0.4f) / 0.25f).coerceIn(0f, 1f)
-        return finish(IntArray(n) {
-            mix(BLACK, px[it], COLOR_KEPT + (white - COLOR_KEPT) * paleness(px[it]))
-        }, Kind.DIMMED)
+        val white = WHITE_KEPT - 0.27f * ((pale - 0.4f) / 0.25f).coerceIn(0f, 1f)
+        return finish(IntArray(n) { darkened(px[it], white) }, Kind.DIMMED)
+    }
+
+    private fun paleness(c: Int) = min(red(c), min(green(c), blue(c))) / 255f
+
+    private fun darkened(c: Int, white: Float) =
+        mix(BLACK, c, COLOR_KEPT + (white - COLOR_KEPT) * paleness(c))
+
+    /** Dark parts stay as they are: any darker, they would melt into the plate. */
+    private fun darkenedOnPlate(c: Int): Int {
+        val brightness = max(red(c), max(green(c), blue(c))) / 255f
+        return mix(c, darkened(c, WHITE_KEPT), ((brightness - 0.3f) / 0.3f).coerceIn(0f, 1f))
     }
 
     private fun compose(color: IntArray, alpha: FloatArray, kind: Kind): Output {
         dropEdgeRemains(alpha)
         val symbol = enlarge(IntArray(n) {
-            ((alpha[it] * 255f).roundToInt() shl 24) or (color[it] and 0xFFFFFF)
+            ((alpha[it] * 255f).roundToInt() shl 24) or (darkenedOnPlate(color[it]) and 0xFFFFFF)
         })
         return finish(IntArray(n) {
             over(symbol[it], mix(PLATE_TOP, PLATE_END, (it / size) / (size - 1f)))
@@ -796,6 +804,7 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         const val WHITE = -1
         /** How much of a color is left when a full icon is darkened. */
         const val COLOR_KEPT = 0.72f
+        const val WHITE_KEPT = 0.92f
         const val BLACK = 0xFF000000.toInt()
         const val SMOOTH_STEP = 9f
 

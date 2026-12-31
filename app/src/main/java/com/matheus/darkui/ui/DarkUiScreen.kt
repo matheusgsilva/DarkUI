@@ -185,8 +185,8 @@ private fun SummaryCard(
             }
 
             Text(
-                "O tratamento é automático: fundo branco vira escuro; ícones cheios " +
-                    "só escurecem, inclusive os que já são escuros.",
+                "O tratamento é automático: fundo branco vira escuro e " +
+                    "todos os ícones são escurecidos.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

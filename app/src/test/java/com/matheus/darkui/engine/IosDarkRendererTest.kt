@@ -18,6 +18,10 @@ class IosDarkRendererTest {
     private val green = 0xFF25D366.toInt()
     private val red = 0xFFFF0000.toInt()
 
+    /** White and [red] in a finished icon: every logo is darkened. */
+    private val softWhite = 0xFFEBEBEB.toInt()
+    private val darkRed = 0xFFB80000.toInt()
+
     private fun disc(x: Int, y: Int, r: Int) = (x - 128) * (x - 128) + (y - 128) * (y - 128) <= r * r
     private fun render(paint: (Int, Int) -> Int) = renderer.render(IntArray(s * s) { paint(it % s, it / s) })
     private fun icon(symbol: Int, base: Int, r: Int = 80) = render { x, y -> if (disc(x, y, r)) symbol else base }
@@ -73,7 +77,7 @@ class IosDarkRendererTest {
 
     @Test
     fun smallLogoOnWhiteGrowsAndLargeOneDoesNot() {
-        assertEquals(red, icon(red, white, r = 50).at(128, 128 + 70))
+        assertEquals(darkRed, icon(red, white, r = 50).at(128, 128 + 70))
         assertPlate(icon(red, white, r = 85).at(128, 128 + 92))
     }
 
@@ -128,7 +132,7 @@ class IosDarkRendererTest {
         val out = render { x, y -> if (disc(x, y, 25)) white else if (disc(x, y, 80)) red else white }
         assertEquals(Kind.LOGO_ON_DARK, out.kind)
         assertPlate(out.at(128, 128))
-        assertEquals(red, out.at(128, 180))
+        assertEquals(darkRed, out.at(128, 180))
         assertPlate(out.at(128, 20))
     }
 
@@ -137,7 +141,7 @@ class IosDarkRendererTest {
         val out = render { x, y ->
             if (disc(x, y, 30) || (x < 128 && y in 122..134)) white else if (disc(x, y, 88)) 0xFF12305E.toInt() else white
         }
-        assertEquals(white, out.at(80, 128))
+        assertEquals(softWhite, out.at(80, 128))
         assertPlate(out.at(20, 128))
     }
 
@@ -168,7 +172,7 @@ class IosDarkRendererTest {
         assertPlate(out.at(128, 20))
         assertTrue(r(out.at(128, 128)) < 25)
         assertTrue(Integer.toHexString(out.at(180, 170)), r(out.at(180, 170)) in 95..160)
-        assertTrue(out.pixels.any { it == red })
+        assertTrue(out.pixels.any { it == darkRed })
     }
 
     @Test
@@ -178,7 +182,7 @@ class IosDarkRendererTest {
         }
         assertPlate(out.at(128, 14))
         assertTrue(r(out.at(128, 80)) in 55..90)
-        assertTrue(r(out.at(170, 128)) > 220)
+        assertTrue(r(out.at(170, 128)) > 200)
     }
 
     // Found on a real Galaxy.
@@ -191,8 +195,8 @@ class IosDarkRendererTest {
             if (d > 120) 0 else if (d > 100 || Math.abs(x - y) < 12) white else blue
         }
         assertEquals(Kind.LOGO_ON_DARK, out.kind)
-        assertEquals(white, out.at(128, 128))
-        assertTrue(out.pixels.any { it == blue })
+        assertEquals(softWhite, out.at(128, 128))
+        assertTrue(out.pixels.any { b(it) in b(blue) * 70 / 100..b(blue) * 78 / 100 && b(it) > r(it) + 40 })
     }
 
     @Test
@@ -204,7 +208,7 @@ class IosDarkRendererTest {
             else if (x in 150..210 && y in 60..196) green else gray
         }
         assertTrue(r(out.at(60, 110)) in 80..110)
-        assertTrue(r(out.at(80, 128)) > 235)
+        assertTrue(r(out.at(80, 128)) > 220)
     }
 
     @Test
@@ -212,7 +216,7 @@ class IosDarkRendererTest {
         // Chrome keeps it; YouTube Music, with a single color, does not.
         val blue = 0xFF1A73E8.toInt()
         val chrome = render { x, y -> if (disc(x, y, 34)) blue else if (disc(x, y, 44)) white else if (disc(x, y, 85)) red else white }
-        assertEquals(white, chrome.at(128, 128 - 40))
+        assertEquals(softWhite, chrome.at(128, 128 - 40))
         val single = render { x, y -> if (disc(x, y, 34)) red else if (disc(x, y, 44)) white else if (disc(x, y, 85)) red else white }
         assertPlate(single.at(128, 128 - 40))
     }
@@ -254,13 +258,13 @@ class IosDarkRendererTest {
             if (!disc(x, y, 95) || eye || chin) white else 0xFFFB542B.toInt()
         }
         assertEquals(Kind.LOGO_ON_DARK, out.kind)
-        assertEquals(white, out.at(92, 110))
-        assertEquals(white, out.at(128, 162))
+        assertEquals(softWhite, out.at(92, 110))
+        assertEquals(softWhite, out.at(128, 162))
         assertPlate(out.at(128, 10))
     }
 
     @Test
-    fun blackSymbolOnWhiteTurnsWhite() = assertEquals(white, icon(black, white).at(128, 128))
+    fun blackSymbolOnWhiteTurnsWhite() = assertEquals(softWhite, icon(black, white).at(128, 128))
 
     @Test
     fun blackTextNextToAColoredLogoTurnsWhite() {
@@ -268,8 +272,8 @@ class IosDarkRendererTest {
             if (y < 70) red else if (x in 90..165 && y in 110..200) black else white
         }
         assertEquals(Kind.LOGO_ON_DARK, out.kind)
-        assertEquals(red, out.at(128, 30))
-        assertEquals(white, out.at(128, 150))
+        assertEquals(darkRed, out.at(128, 30))
+        assertEquals(softWhite, out.at(128, 150))
         assertPlate(out.at(40, 150))
     }
 
@@ -285,7 +289,7 @@ class IosDarkRendererTest {
             if (disc(x, y, 30)) red else if (x in 60..195 && y in 60..195) black else white
         }
         assertEquals(black, out.at(80, 80))
-        assertEquals(red, out.at(128, 128))
+        assertEquals(darkRed, out.at(128, 128))
     }
 
     @Test
@@ -303,14 +307,14 @@ class IosDarkRendererTest {
         }
         assertEquals(Kind.LOGO_ON_DARK, out.kind)
         assertPlate(out.at(128, 12))
-        assertEquals(red, out.at(128, 60))
+        assertEquals(darkRed, out.at(128, 60))
     }
 
     @Test
     fun transparentBlackSymbolTurnsWhite() {
         val out = render { x, y -> if (disc(x, y, 110) && !disc(x, y, 60)) black else 0 }
         assertPlate(out.at(128, 128))
-        assertTrue(out.pixels.any { it == white })
+        assertTrue(out.pixels.any { it == softWhite })
     }
 
     @Test
