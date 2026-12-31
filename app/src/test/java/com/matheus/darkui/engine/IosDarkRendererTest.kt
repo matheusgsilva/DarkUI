@@ -76,6 +76,18 @@ class IosDarkRendererTest {
     }
 
     @Test
+    fun photoOnWhiteIsOnlyDarkenedAndNeverANegative() {
+        // Asphalt: a dark car with reflections, away from the edges.
+        val car = { x: Int, y: Int ->
+            val shade = 40 + (30 * Math.sin(x / 5.0) + 30 * Math.cos(y / 4.0)).toInt().coerceIn(-30, 90)
+            if (x in 30..225 && y in 90..190) (255 shl 24) or (shade shl 16) or (shade shl 8) or shade else white
+        }
+        val out = render(car)
+        assertEquals(Kind.DIMMED, out.kind)
+        for (y in 95..185 step 6) for (x in 35..220 step 6) assertTrue(r(out.at(x, y)) <= r(car(x, y)))
+    }
+
+    @Test
     fun smallLogoOnWhiteGrowsAndLargeOneDoesNot() {
         assertEquals(darkRed, icon(red, white, r = 50).at(128, 128 + 70))
         assertPlate(icon(red, white, r = 85).at(128, 128 + 92))

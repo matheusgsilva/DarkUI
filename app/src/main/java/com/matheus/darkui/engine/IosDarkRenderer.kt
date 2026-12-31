@@ -12,7 +12,7 @@ import kotlin.math.sqrt
  * Dark icons with two rules:
  *
  * - a white background turns dark, black turns white, and the logo is darkened;
- * - any other icon, dark ones included, is only darkened, as a whole.
+ * - any other icon, dark ones and photos included, is only darkened, as a whole.
  *
  * The outline is never decided here: [shape] is the alpha of the icon shape of
  * the phone. Plain ARGB arrays, no Android types, so tests run this very code.
@@ -54,7 +54,26 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         // A photo on a light background is a full icon too: something fills a
         // corner, or a dark drawing runs out of the icon (the True Skate board).
         if (!isNearWhite(base) && fillsCorner(symbol) || leavesTheIcon(symbol, split.color)) return null
+        if (isPicture(split, symbol)) return null
         return logoOnDark(split, symbol)
+    }
+
+    /**
+     * A photo or a detailed drawing (the car of Asphalt) has shades everywhere,
+     * a logo has flat areas. Replacing colors in a photo makes it a negative, so
+     * it is only darkened. Logos stay below 0.4 here and the car is at 0.7.
+     */
+    private fun isPicture(split: Split, symbol: List<Int>): Boolean {
+        val step = max(1, size / 96)
+        val color = split.color
+        val inner = symbol.filter {
+            it % size >= step && it / size >= step &&
+                split.alpha[it - step] > 0.95f && split.alpha[it - step * size] > 0.95f
+        }
+        val shaded = inner.count {
+            max(distance(color[it], color[it - step]), distance(color[it], color[it - step * size])) > 12f
+        }
+        return symbol.size > n * 0.08f && shaded > inner.size * 0.5f
     }
 
     private fun fillsCorner(symbol: List<Int>): Boolean {

@@ -12,7 +12,7 @@ Two rules (`IosDarkRenderer`):
 | Icon | Result |
 |---|---|
 | White or light gray background (Chrome, Gmail, Samsung Camera) | The background turns dark; black turns white, and the logo is darkened |
-| Any other icon (WhatsApp, Bible, games), already dark ones included (Netflix, Steam) | Only darkened, as a whole |
+| Any other icon (WhatsApp, Bible, games), photos and already dark ones included (Netflix, Steam) | Only darkened, as a whole |
 
 The new background is close to the iOS one, `#2E2E2E` to `#222222` (iOS ends darker, and
 the icon would melt into a black wallpaper). The outline is always the
