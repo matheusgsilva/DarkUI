@@ -98,6 +98,9 @@ val prepareTemplateApk = tasks.register<PrepareTemplateApkTask>("prepareTemplate
         )
     )
     outputDir.set(layout.buildDirectory.dir("generated/templateAssets"))
+    // Gradle cannot see the template as an input (see above), so without this it
+    // keeps the first template it ever copied and the app ships an outdated one.
+    outputs.upToDateWhen { false }
 }
 
 androidComponents {
