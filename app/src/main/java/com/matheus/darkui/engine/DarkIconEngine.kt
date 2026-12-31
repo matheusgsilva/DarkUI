@@ -13,7 +13,7 @@ import com.matheus.darkui.util.BitmapUtils
 class DarkIconEngine(private val outputSize: Int = 256) {
     companion object {
         /** Part of the cache key: bump it whenever the rendering changes. */
-        const val ENGINE_VERSION = 43
+        const val ENGINE_VERSION = 44
 
         /** Larger than the output, so enlarged symbols stay sharp. */
         private const val WORK_SIZE = 384
@@ -30,14 +30,12 @@ class DarkIconEngine(private val outputSize: Int = 256) {
         large.setPixels(output.pixels, 0, WORK_SIZE, 0, 0, WORK_SIZE, WORK_SIZE)
         val bitmap = Bitmap.createScaledBitmap(large, outputSize, outputSize, true)
         return when (output.kind) {
-            IosDarkRenderer.Kind.SYMBOL_TAKES_BACKGROUND ->
-                SmartIconResult(bitmap, "iOS • símbolo na cor do fundo")
             IosDarkRenderer.Kind.LOGO_ON_DARK ->
                 SmartIconResult(bitmap, "iOS • fundo escuro")
             IosDarkRenderer.Kind.UNCHANGED ->
                 SmartIconResult(bitmap, "iOS • já era escuro")
             IosDarkRenderer.Kind.DIMMED ->
-                SmartIconResult(bitmap, "iOS • só escurecido")
+                SmartIconResult(bitmap, "só escurecido")
         }
     }
 

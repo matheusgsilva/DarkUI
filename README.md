@@ -7,15 +7,13 @@ applied to One UI Home.
 
 ## Dark rendering
 
-Based on the automatic dark icons of iOS 18 (`IosDarkRenderer`):
+Three rules (`IosDarkRenderer`):
 
 | Icon | Result |
 |---|---|
 | Already dark (Netflix, Uber, X) | Not changed |
-| White or black symbol on a color | The symbol takes that color; colored accents stay |
-| Logo on white or light gray (Samsung Camera, Clock) | Keeps its colors; black turns white, inner white turns dark; a white camera body or clock dial is toned down |
-| Figure in its own colors on a colored background (mascots, books) | Loses only the background |
-| Photos, game art and scenes without a separable background | Only dimmed |
+| White or light gray background (Chrome, Gmail, Samsung Camera) | The background turns dark; the logo keeps its colors, black turns white |
+| Any other icon, which fills its shape (WhatsApp, Bible, games) | Only darkened, as a whole |
 
 The new background is close to the iOS one, `#2E2E2E` to `#222222` (iOS ends darker, and
 the icon would melt into a black wallpaper). The outline is always the

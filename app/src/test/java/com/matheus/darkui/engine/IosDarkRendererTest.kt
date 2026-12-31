@@ -29,34 +29,60 @@ class IosDarkRendererTest {
     private fun assertPlate(c: Int) =
         assertTrue(Integer.toHexString(c), r(c) in 32..50 && r(c) == g(c) && g(c) == b(c))
 
-    /** The background color, a little stronger to stand out on the dark plate. */
-    private fun assertVividGreen(c: Int) =
-        assertTrue(Integer.toHexString(c), g(c) > 211 && r(c) <= 37 && b(c) in 90..125)
-
-    @Test
-    fun whiteSymbolTakesTheBackgroundColor() {
-        val out = icon(white, green)
-        assertEquals(Kind.SYMBOL_TAKES_BACKGROUND, out.kind)
-        assertVividGreen(out.at(128, 128))
-        assertPlate(out.at(128, 20))
-    }
-
-    @Test
-    fun blackSymbolTakesTheBackgroundColor() {
-        val out = icon(black, green)
-        assertEquals(Kind.SYMBOL_TAKES_BACKGROUND, out.kind)
-        assertVividGreen(out.at(128, 128))
-    }
-
-    @Test
-    fun gradientBackgroundMovesIntoTheSymbol() {
-        val out = render { x, y ->
-            if (disc(x, y, 90)) white
-            else (255 shl 24) or ((40 + x * 200 / 255) shl 16) or (120 shl 8) or (240 - x * 200 / 255)
+    /** Every pixel is the original one, only darker. */
+    private fun assertOnlyDarker(paint: (Int, Int) -> Int) {
+        val out = render(paint)
+        assertEquals(Kind.DIMMED, out.kind)
+        for (y in 40..215 step 5) for (x in 40..215 step 5) {
+            val from = paint(x, y)
+            val to = out.at(x, y)
+            val k = maxOf(r(to), g(to), b(to)) / maxOf(r(from), g(from), b(from), 1).toFloat()
+            assertTrue("($x,$y) $k", k in 0.6f..0.95f)
+            assertEquals(r(from) * k, r(to).toFloat(), 2f)
+            assertEquals(g(from) * k, g(to).toFloat(), 2f)
+            assertEquals(b(from) * k, b(to).toFloat(), 2f)
         }
-        assertEquals(Kind.SYMBOL_TAKES_BACKGROUND, out.kind)
-        assertTrue(b(out.at(50, 128)) > r(out.at(50, 128)))
-        assertTrue(r(out.at(206, 128)) > b(out.at(206, 128)))
+    }
+
+    @Test
+    fun fullIconIsOnlyDarkened() {
+        assertOnlyDarker { x, y -> if (disc(x, y, 80)) white else green } // WhatsApp
+        assertOnlyDarker { x, y -> if (disc(x, y, 80)) red else green }
+        // Contacts: a person on a disc.
+        assertOnlyDarker { x, y -> if (disc(x, y, 45)) white else if (disc(x, y, 98)) 0xFFD42222.toInt() else 0xFFFF4848.toInt() }
+        // A gradient, as in the Gallery.
+        assertOnlyDarker { x, y -> if (disc(x, y, 60)) white else (255 shl 24) or ((60 + x / 2) shl 16) or (60 shl 8) or (240 - x / 2) }
+        // The Bible: a page that reaches the edge.
+        assertOnlyDarker { x, y -> if (y > 190 && x > 12) white else 0xFFC23A3A.toInt() }
+    }
+
+    @Test
+    fun whiteSymbolStaysBrightOnADarkenedColor() {
+        val out = icon(white, green)
+        assertTrue(r(out.at(128, 128)) > 225)
+        assertTrue(g(out.at(128, 20)) < 175)
+    }
+
+    @Test
+    fun photoOnALightFloorIsOnlyDarkened() {
+        // True Skate: a dark board that leaves the icon.
+        assertOnlyDarker { x, y ->
+            if (disc(x, y, 25)) white else if (y in 70..185 && x > 40) 0xFF3A3A3A.toInt() else 0xFFE2E6DE.toInt()
+        }
+    }
+
+    @Test
+    fun smallLogoOnWhiteGrowsAndLargeOneDoesNot() {
+        assertEquals(red, icon(red, white, r = 50).at(128, 128 + 70))
+        assertPlate(icon(red, white, r = 85).at(128, 128 + 92))
+    }
+
+    @Test
+    fun roundLegacyIconFillsTheWholeShape() {
+        val out = render { x, y -> if (disc(x, y, 60)) white else if (disc(x, y, 120)) green else 0 }
+        assertEquals(Kind.DIMMED, out.kind)
+        assertTrue(g(out.at(40, 40)) in 120..170)
+        assertEquals(0, out.at(0, 0) ushr 24)
     }
 
     @Test
@@ -68,7 +94,7 @@ class IosDarkRendererTest {
 
     @Test
     fun outlineIsAlwaysTheShapeOfThePhone() {
-        val icons = listOf(icon(white, green), icon(red, white), icon(white, black), icon(red, green))
+        val icons = listOf(icon(white, green), icon(red, white), icon(white, black))
         assertEquals(3, icons.map { it.kind }.toSet().size)
         for (out in icons) for (i in out.pixels.indices) {
             assertEquals(if (outside(i % s, i / s)) 0 else 255, out.pixels[i] ushr 24)
@@ -82,50 +108,6 @@ class IosDarkRendererTest {
         assertEquals(black, out.at(128, 30))
         val row = (0 until 128).map { out.at(it, 128) }.first { it ushr 24 == 255 }
         assertTrue(Integer.toHexString(row), r(row) in 30..60)
-    }
-
-    @Test
-    fun darkLetterOnAWhiteTileIsCutOut() {
-        // Samsung Interpreter: a deep blue letter on a white tile.
-        val out = render { x, y ->
-            if (x in 115..141 && y in 90..166) 0xFF1D5F9C.toInt()
-            else if (x in 60..196 && y in 60..196) white else 0xFF4AA6F5.toInt()
-        }
-        assertEquals(Kind.SYMBOL_TAKES_BACKGROUND, out.kind)
-        assertPlate(out.at(128, 128))
-        assertTrue(b(out.at(80, 128)) > 200 && r(out.at(80, 128)) < 120)
-    }
-
-    @Test
-    fun lightColoredPartsNextToWhiteOnesKeepTheirColor() {
-        // Gaming Hub: white rings, a yellow and a light blue one, on purple.
-        val yellow = 0xFFFFD23C.toInt()
-        val out = render { x, y ->
-            when {
-                x in 60..110 && y in 60..110 || x in 146..196 && y in 146..196 -> white
-                x in 146..196 && y in 60..110 -> yellow
-                x in 60..110 && y in 146..196 -> 0xFF7FD4FF.toInt()
-                else -> 0xFF6008D8.toInt()
-            }
-        }
-        assertEquals(Kind.SYMBOL_TAKES_BACKGROUND, out.kind)
-        assertEquals(yellow, out.at(171, 85))
-        assertTrue(b(out.at(85, 85)) > 200 && g(out.at(85, 85)) < 140)
-    }
-
-    @Test
-    fun photoBackgroundGoesDarkAndTheObjectStays() {
-        // True Skate: a dark board that leaves the icon, on a pale floor.
-        val out = render { x, y ->
-            if (disc(x, y, 25)) white
-            else if (x in 180..230 && y in 80..120) red
-            else if (y in 70..185 && x > 40) 0xFF2A2A2A.toInt()
-            else 0xFFF2F4F0.toInt()
-        }
-        assertEquals(Kind.DIMMED, out.kind)
-        assertTrue(r(out.at(128, 25)) < 90)
-        assertTrue(r(out.at(128, 128)) > 220)
-        assertTrue(r(out.at(200, 150)) in 25..60)
     }
 
     @Test
@@ -197,36 +179,7 @@ class IosDarkRendererTest {
         assertTrue(r(out.at(170, 128)) > 220)
     }
 
-    @Test
-    fun samsungGalleryKeepsTheColoredCenter() {
-        val orange = 0xFFFF7A10.toInt()
-        val out = render { x, y -> if (disc(x, y, 20)) orange else if (disc(x, y, 70)) white else 0xFFD0108C.toInt() }
-        assertEquals(Kind.SYMBOL_TAKES_BACKGROUND, out.kind)
-        assertEquals(orange, out.at(128, 128))
-        assertTrue(b(out.at(128, 80)) > g(out.at(128, 80)) + 60)
-    }
-
-    @Test
-    fun samsungContactsKeepsTheDiscAroundThePerson() {
-        val out = render { x, y ->
-            if (disc(x, y, 45)) white else if (disc(x, y, 98)) 0xFFD42222.toInt() else 0xFFFF4848.toInt()
-        }
-        assertEquals(Kind.LOGO_ON_DARK, out.kind)
-        assertPlate(out.at(128, 18))
-        // Two tones of the same color.
-        assertEquals(0xFFD42222.toInt(), out.at(128, 45))
-        assertTrue(r(out.at(128, 128)) > 240 && g(out.at(128, 128)) in 100..150)
-    }
-
     // Found on a real Galaxy.
-
-    @Test
-    fun bookThatFillsTheIconLosesOnlyTheCover() {
-        val out = render { x, y -> if (y in 190..249 && x > 12 || (y in 80..110 && x in 60..190)) white else 0xFFC23A3A.toInt() }
-        assertEquals(Kind.LOGO_ON_DARK, out.kind)
-        assertPlate(out.at(128, 140))
-        assertEquals(white, out.at(128, 220))
-    }
 
     @Test
     fun whitePartsOfATransparentLogoStayWhite() {
@@ -253,42 +206,6 @@ class IosDarkRendererTest {
     }
 
     @Test
-    fun translucentWhiteStaysVivid() {
-        // White at 50% over red: the pale bars of the Voice Recorder.
-        val out = render { x, y ->
-            if (y !in 70..186) 0xFFF02020.toInt()
-            else if (x in 80..110) white else if (x in 146..176) 0xFFF88F8F.toInt() else 0xFFF02020.toInt()
-        }
-        assertEquals(Kind.SYMBOL_TAKES_BACKGROUND, out.kind)
-        val solid = r(out.at(95, 128)); val pale = r(out.at(161, 128))
-        assertTrue("solid=$solid pale=$pale", pale > 160 && pale < solid)
-    }
-
-    @Test
-    fun smallDarkerShapeOfTheDrawingIsKept() {
-        val tan = 0xFFD98A35.toInt()
-        val out = render { x, y ->
-            if (x in 110..160 && y in 160..195) tan
-            else if (x in 60..195 && y in 60..180) white else 0xFFFFB040.toInt()
-        }
-        assertEquals(Kind.SYMBOL_TAKES_BACKGROUND, out.kind)
-        assertEquals(tan, out.at(135, 178))
-    }
-
-    @Test
-    fun noPaleRingAroundAColoredAccent() {
-        // Soft edge between the orange center and the white petals.
-        val out = render { x, y ->
-            val d = Math.sqrt(((x - 128) * (x - 128) + (y - 128) * (y - 128)).toDouble())
-            val t = ((d - 18) / 8).coerceIn(0.0, 1.0)
-            if (d > 75) 0xFFE01060.toInt()
-            else (255 shl 24) or (255 shl 16) or ((122 + 133 * t).toInt() shl 8) or (16 + 239 * t).toInt()
-        }
-        assertEquals(Kind.SYMBOL_TAKES_BACKGROUND, out.kind)
-        for (x in 60..196) assertTrue("x=$x", minOf(r(out.at(x, 128)), g(out.at(x, 128)), b(out.at(x, 128))) < 90)
-    }
-
-    @Test
     fun whiteRingInsideALogoTurnsDark() {
         // Chrome and YouTube Music.
         val blue = 0xFF1A73E8.toInt()
@@ -310,21 +227,6 @@ class IosDarkRendererTest {
         }
         assertEquals(Kind.LOGO_ON_DARK, out.kind)
         for (p in listOf(120 to 205, 160 to 160, 205 to 120, 205 to 205)) assertTrue("$p", b(out.at(p.first, p.second)) > 200)
-    }
-
-    @Test
-    fun redBookmarkOnARedBookIsKept() {
-        val dark = 0xFF9A2E2E.toInt()
-        val mark = 0xFFFF3C4C.toInt()
-        val out = render { x, y ->
-            if (x in 65..85 && y in 165..190) mark
-            else if (x in 45..210 && y in 160..200 || x in 60..195 && y in 60..90) white
-            else dark
-        }
-        assertEquals(Kind.LOGO_ON_DARK, out.kind)
-        assertPlate(out.at(128, 130))
-        assertTrue(r(out.at(75, 178)) - g(out.at(75, 178)) > 100)
-        assertTrue(g(out.at(150, 180)) > 200)
     }
 
     @Test
@@ -356,14 +258,6 @@ class IosDarkRendererTest {
     }
 
     @Test
-    fun outlinedFigureLosesOnlyTheBackground() {
-        val out = render { x, y -> if (disc(x, y, 60)) white else if (disc(x, y, 72)) black else green }
-        assertEquals(Kind.LOGO_ON_DARK, out.kind)
-        assertEquals(white, out.at(128, 128))
-        assertPlate(out.at(128, 25))
-    }
-
-    @Test
     fun blackSymbolOnWhiteTurnsWhite() = assertEquals(white, icon(black, white).at(128, 128))
 
     @Test
@@ -390,39 +284,6 @@ class IosDarkRendererTest {
         }
         assertEquals(black, out.at(80, 80))
         assertEquals(red, out.at(128, 128))
-    }
-
-    @Test
-    fun dimmingLowersMidtonesMoreThanWhite() {
-        // Stripes have no background surface, so the icon can only be dimmed.
-        val gray = 0xFF909090.toInt()
-        val out = render { x, y -> if ((x / 16 + y / 16) % 2 == 0) white else gray }
-        assertEquals(Kind.DIMMED, out.kind)
-        val whiteLeft = r(out.at(136, 136)) / 255f
-        val grayLeft = r(out.at(152, 136)) / 144f
-        assertTrue("white=$whiteLeft gray=$grayLeft", whiteLeft > 0.8f && grayLeft < whiteLeft)
-    }
-
-    @Test
-    fun coloredSymbolOnColorKeepsItsColor() {
-        val out = icon(red, green)
-        assertEquals(Kind.LOGO_ON_DARK, out.kind)
-        assertPlate(out.at(128, 20))
-        assertEquals(red, out.at(128, 128))
-    }
-
-    @Test
-    fun smallSymbolGrowsAndLargeOneDoesNot() {
-        assertVividGreen(icon(white, green, r = 50).at(128, 128 + 70))
-        assertPlate(icon(white, green, r = 85).at(128, 128 + 92))
-    }
-
-    @Test
-    fun roundLegacyIconFillsTheWholePlate() {
-        val out = render { x, y -> if (disc(x, y, 60)) white else if (disc(x, y, 120)) green else 0 }
-        assertEquals(Kind.SYMBOL_TAKES_BACKGROUND, out.kind)
-        assertPlate(out.at(24, 24))
-        assertEquals(0, out.at(0, 0) ushr 24)
     }
 
     @Test

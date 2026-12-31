@@ -21,12 +21,12 @@ import org.robolectric.annotation.GraphicsMode
 class DarkIconEngineTest {
     @Test
     fun adaptiveLayersAreCroppedToTheVisibleViewport() {
-        // 108 units: a white square covering the central 36, half of the visible 72.
+        // 108 units: a green square covering the central 36, half of the visible 72.
         val fg = Bitmap.createBitmap(108, 108, Bitmap.Config.ARGB_8888)
-        for (y in 36 until 72) for (x in 36 until 72) fg.setPixel(x, y, Color.WHITE)
+        for (y in 36 until 72) for (x in 36 until 72) fg.setPixel(x, y, Color.rgb(37, 211, 102))
         val resources = RuntimeEnvironment.getApplication().resources
         val icon = AdaptiveIconDrawable(
-            ColorDrawable(Color.rgb(37, 211, 102)),
+            ColorDrawable(Color.WHITE),
             BitmapDrawable(resources, fg)
         )
 
