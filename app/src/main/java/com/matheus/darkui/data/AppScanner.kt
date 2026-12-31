@@ -46,7 +46,7 @@ class AppScanner(private val context: Context) {
                     val first = activities.first()
                     val label = first.loadLabel(pm)?.toString()?.trim().orEmpty().ifBlank { packageName }
                     val drawable = loadOriginalIcon(first.activityInfo)
-                    val bitmap = BitmapUtils.drawableToBitmap(drawable, 192)
+                    val bitmap = BitmapUtils.inSystemShape(drawable, 192)
                     val packageInfo = if (Build.VERSION.SDK_INT >= 33) {
                         pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
                     } else {
