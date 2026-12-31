@@ -143,7 +143,11 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         // Size of the piece of the logo each pixel belongs to; 0 when it is a
         // letter or an outline, whose holes are just background.
         val piece = IntArray(n)
-        for (part in components(solid)) {
+        val pieceId = IntArray(n) { -1 }
+        val pieces = components(solid)
+        val pieceTone = pieces.map { part -> mean(part.map { split.color[it] }) }
+        pieces.forEachIndexed { id, part ->
+            for (i in part) pieceId[i] = id
             val w = part.maxOf { it % size } - part.minOf { it % size } + 1
             val h = part.maxOf { it / size } - part.minOf { it / size } + 1
             if (part.size >= n * 0.05f && part.size >= w * h * 0.45f) for (i in part) piece[i] = part.size
@@ -164,10 +168,16 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
             if (!belongs) continue
             // iOS treats inner white as background, so it turns dark (the
             // YouTube triangle). Only on a dark logo it stays, to be readable.
-            // It also stays where it is a face (the lion of Brave).
+            // It also stays where it is a face (the lion of Brave), and where it
+            // parts two colors (the ring of Chrome).
             val outer = around.maxOf { piece[it] }
             val tone = mean(around.filter { piece[it] == outer }.map { split.color[it] })
-            if (contrast(tone, PLATE_BOTTOM) < 3f || isFace && opening == 0f) part.forEach { drawing[it] = true }
+            val outerTone = pieceTone[pieceId[around.maxBy { piece[it] }]]
+            val partsColors = opening == 0f && around.any {
+                val id = pieceId[it]
+                pieces[id].size > part.size / 2 && isColorful(pieceTone[id]) && distance(pieceTone[id], outerTone) > 90f
+            }
+            if (contrast(tone, PLATE_BOTTOM) < 3f || partsColors || isFace && opening == 0f) part.forEach { drawing[it] = true }
         }
         val grown = dilate(drawing, size / 64)
         val inside = erode(hull, 3)

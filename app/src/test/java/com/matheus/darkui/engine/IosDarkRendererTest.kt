@@ -206,11 +206,11 @@ class IosDarkRendererTest {
     }
 
     @Test
-    fun whiteRingInsideALogoTurnsDark() {
-        // Chrome and YouTube Music.
+    fun whiteRingStaysOnlyBetweenTwoColors() {
+        // Chrome keeps it; YouTube Music, with a single color, does not.
         val blue = 0xFF1A73E8.toInt()
         val chrome = render { x, y -> if (disc(x, y, 34)) blue else if (disc(x, y, 44)) white else if (disc(x, y, 85)) red else white }
-        assertPlate(chrome.at(128, 128 - 40))
+        assertEquals(white, chrome.at(128, 128 - 40))
         val single = render { x, y -> if (disc(x, y, 34)) red else if (disc(x, y, 44)) white else if (disc(x, y, 85)) red else white }
         assertPlate(single.at(128, 128 - 40))
     }
