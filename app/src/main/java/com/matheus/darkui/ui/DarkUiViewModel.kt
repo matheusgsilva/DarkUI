@@ -295,7 +295,7 @@ class DarkUiViewModel(application: Application) : AndroidViewModel(application) 
             cache.get(item.app.packageName, item.app.versionCode)?.let {
                 return SmartIconResult(
                     bitmap = it,
-                    method = "iOS • pronto"
+                    method = "pronto"
                 )
             }
         }

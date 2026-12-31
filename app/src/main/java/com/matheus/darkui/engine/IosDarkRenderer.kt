@@ -268,13 +268,8 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
             val isMainShape = part.size > symbolArea * 0.35f
             if (plateEdges < edges * 0.25f && !isMainShape) continue
             if (symbolEdges > edges * 0.05f && isTile(part)) {
-                // A small dark button (Calculator) would melt into the plate:
-                // iOS swaps its light and dark tones.
-                val shape0 = BooleanArray(n)
-                if (part.size < n * 0.2f && plateEdges > edges * 0.5f) for (i in part) {
-                    shape0[i] = true
-                }
-                if (part.size < n * 0.2f && plateEdges > edges * 0.5f) invertTile(shape0, split, out)
+                // A small dark button (Calculator) would melt into the plate.
+                if (part.size < n * 0.2f && plateEdges > edges * 0.5f) liftTile(part, split, out)
                 continue
             }
             // Already readable: it lies on white (the hands of the Clock).
@@ -293,12 +288,14 @@ class IosDarkRenderer(private val size: Int, private val shape: IntArray) {
         return spans > width * rows.size * 0.75f
     }
 
-    private fun invertTile(tile: BooleanArray, split: Split, out: IntArray) {
+    /** The button gets a lighter gray; the symbol on it stays white. */
+    private fun liftTile(part: IntArray, split: Split, out: IntArray) {
+        val tile = BooleanArray(n).also { m -> part.forEach { m[it] = true } }
         val area = convexHull(tile) ?: tile
         for (i in 0 until n) if (area[i] && !isColorful(out[i])) {
             // Soft edges inside the button are a mix with its white symbol.
             val seen = if (tile[i]) out[i] else mix(split.base[i], out[i], split.alpha[i])
-            val tone = (0.86f - (luma(seen) - 0.22f) * 0.9f).coerceIn(0.14f, 0.86f) * 255f
+            val tone = (0.36f + (luma(seen) - 0.22f) * 0.82f).coerceIn(0.36f, 1f) * 255f
             out[i] = rgb(tone, tone, tone)
         }
     }

@@ -201,8 +201,8 @@ class IosDarkRendererTest {
             else if ((x - 80) * (x - 80) + (y - 128) * (y - 128) < 1600) button
             else if (x in 150..210 && y in 60..196) green else gray
         }
-        assertTrue(r(out.at(60, 110)) > 170)
-        assertTrue(r(out.at(80, 128)) < 80)
+        assertTrue(r(out.at(60, 110)) in 80..110)
+        assertTrue(r(out.at(80, 128)) > 235)
     }
 
     @Test

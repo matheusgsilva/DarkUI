@@ -164,9 +164,8 @@ private fun SummaryCard(
             }
 
             Text(
-                "O tratamento é automático: logos simples recebem fundo Dark; " +
-                    "ícones em camadas preservam o símbolo; jogos e artes complexas " +
-                    "mantêm a composição original com luminosidade reduzida.",
+                "O tratamento é automático: fundo branco vira escuro; ícones cheios " +
+                    "só escurecem; os que já são escuros não mudam.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
